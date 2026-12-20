@@ -438,6 +438,9 @@ const DOT_COLORS = {
   radiation: "#d4f25a",
   viral: "#5dcaa5",
   tau: "#e07ad4",
+  bind: "#b48cff",
+  marrow: "#d98b6a",
+  rend: "#c45c8a",
   blast: "#f4e27a",
   hit: "#ff9a3a",
   sum: "#f4e6d6",
@@ -910,6 +913,30 @@ function seriesOnly(dots, name) {
   return points;
 }
 
+function hasTauComboStacks(stacks) {
+  return !!(stacks && stacks.length && stacks[0].types.some(function (type) {
+    return type.type === "bind" || type.type === "marrow" || type.type === "rend";
+  }));
+}
+
+function tauComboStackHelp() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "help";
+  button.setAttribute("aria-label", "Bind, Marrow, and Rend duration");
+  button.textContent = "?";
+  const tip = document.createElement("span");
+  tip.className = "help-tip";
+  tip.setAttribute("role", "tooltip");
+  tip.textContent = "Bind, Marrow, and Rend duration is not confirmed. The wiki does not list a duration for those statuses. The Status stacks graph currently assumes 8 seconds, the same as Tau, until further testing.";
+  button.addEventListener("click", function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  button.appendChild(tip);
+  return button;
+}
+
 function blastChartHelp() {
   const button = document.createElement("button");
   button.type = "button";
@@ -991,7 +1018,8 @@ function renderDpsGraphs(parent, bullets, dots, stacks, chartKey, overflow, scal
     }
   }
   if (stacks && stacks.length) {
-    const stackBlock = chartFold(parent, "Status stacks", chartKey + "-stacks");
+    const stackHelp = hasTauComboStacks(stacks) ? tauComboStackHelp() : null;
+    const stackBlock = chartFold(parent, "Status stacks", chartKey + "-stacks", stackHelp);
     addChartNote(stackBlock, "Stacks at each moment");
     const shown = visibleStackSeries(stacks);
     stackBlock.appendChild(dotGraph(shown, {

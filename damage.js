@@ -833,7 +833,10 @@ const STACKS = [
   { type: "magnetic", duration: 6, cap: 10 },
   { type: "radiation", duration: 12, cap: 10 },
   { type: "viral", duration: 6, cap: 10 },
-  { type: "tau", duration: 8, cap: 10 }
+  { type: "tau", duration: 8, cap: 10 },
+  { type: "bind", duration: 8, cap: 10 },
+  { type: "marrow", duration: 8, cap: 8 },
+  { type: "rend", duration: 8, cap: 10 }
 ];
 
 const DOT_STACKS = [
