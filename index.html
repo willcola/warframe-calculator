@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warframe Damage</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="topbar" aria-label="Pages">
+    <p class="topbar-name">Warframe Damage</p>
+    <div class="page-tabs">
+      <a class="page-tab" href="#calculator" data-page="calculator">Calculator</a>
+      <a class="page-tab" href="#info" data-page="info">Info</a>
+    </div>
+  </nav>
+
+  <div id="page-calculator">
+  <div id="wiki-backdrop" class="drawer-backdrop" hidden></div>
+  <div id="wiki-drawer" class="drawer">
+    <div class="drawer-panel">
+      <h2>Wiki</h2>
+      <form id="wiki-form" class="wiki-load" autocomplete="off">
+        <label>Wiki link
+          <input name="wikiUrl" type="url" placeholder="https://wiki.warframe.com/w/Burston_Prime">
+        </label>
+        <button type="submit">Load</button>
+        <label id="attack-choice" hidden>Attack
+          <select name="attack"></select>
+        </label>
+        <p id="wiki-message" class="wiki-message" role="status"></p>
+      </form>
+      <label class="log-load">Load log
+        <input id="load-log" type="file" accept=".zip,.txt,application/zip,text/plain">
+      </label>
+      <p id="load-message" class="wiki-message" role="status"></p>
+    </div>
+    <button type="button" id="wiki-toggle" class="drawer-tab" aria-expanded="false" aria-controls="wiki-drawer" aria-label="Open wiki">
+      <span></span>
+      <span></span>
+      <span></span>
+    </button>
+  </div>
+
+  <main class="layout">
+    <form id="build-form" autocomplete="off">
+      <details class="fold" open>
+        <summary>Damage &amp; Stats</summary>
+        <div class="fold-body">
+        <div id="base-tabs" class="base-tabs" role="tablist"></div>
+        <label class="base-name">Name <input name="baseName" type="text" value="Projectile" autocomplete="off"></label>
+
+        <fieldset>
+        <legend>Damage</legend>
+
+        <p class="group-label">Physical</p>
+        <div class="grid">
+          <label>Impact <input name="impact" type="text" inputmode="decimal" value="0"></label>
+          <label>Puncture <input name="puncture" type="text" inputmode="decimal" value="0"></label>
+          <label>Slash <input name="slash" type="text" inputmode="decimal" value="0"></label>
+        </div>
+
+        <p class="group-label">Elemental</p>
+        <div class="grid">
+          <label>Heat <input name="heat" type="text" inputmode="decimal" value="0"></label>
+          <label>Cold <input name="cold" type="text" inputmode="decimal" value="0"></label>
+          <label>Electricity <input name="electricity" type="text" inputmode="decimal" value="0"></label>
+          <label>Toxin <input name="toxin" type="text" inputmode="decimal" value="0"></label>
+          <label>Tau <input name="tau" type="text" inputmode="decimal" value="0"></label>
+        </div>
+
+        <p class="group-label">Elemental Combined</p>
+        <div class="grid">
+          <label>Blast <small>Heat + Cold</small><input name="blast" type="text" inputmode="decimal" value="0"></label>
+          <label>Radiation <small>Heat + Electricity</small><input name="radiation" type="text" inputmode="decimal" value="0"></label>
+          <label>Gas <small>Heat + Toxin</small><input name="gas" type="text" inputmode="decimal" value="0"></label>
+          <label>Magnetic <small>Cold + Electricity</small><input name="magnetic" type="text" inputmode="decimal" value="0"></label>
+          <label>Viral <small>Cold + Toxin</small><input name="viral" type="text" inputmode="decimal" value="0"></label>
+          <label>Corrosive <small>Electricity + Toxin</small><input name="corrosive" type="text" inputmode="decimal" value="0"></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Stats</legend>
+        <div class="grid">
+          <label>Headshot multiplier <input name="headshotMultiplier" type="text" inputmode="decimal" value="3"></label>
+          <label>Crit chance % <input name="critChance" type="text" inputmode="decimal" value="0"></label>
+          <label>Crit multiplier <input name="critMultiplier" type="text" inputmode="decimal" value="1"></label>
+          <label>Status chance % <input name="statusChance" type="text" inputmode="decimal" value="0"></label>
+          <label>Base multishot <input name="multishot" type="text" inputmode="decimal" value="1"></label>
+        </div>
+      </fieldset>
+        </div>
+      </details>
+
+      <details class="fold" open>
+        <summary>Progenitor element</summary>
+        <div class="fold-body">
+          <div class="grid">
+            <label>Element
+              <select name="progenitorElement">
+                <option value="">None</option>
+                <option value="impact">Impact</option>
+                <option value="heat">Heat</option>
+                <option value="cold">Cold</option>
+                <option value="electricity">Electricity</option>
+                <option value="toxin">Toxin</option>
+                <option value="magnetic">Magnetic</option>
+                <option value="radiation">Radiation</option>
+              </select>
+            </label>
+            <label>Bonus % <input name="progenitorPercent" type="text" inputmode="decimal" value="0"></label>
+          </div>
+        </div>
+      </details>
+
+      <details class="fold" open>
+        <summary>Firing</summary>
+        <div class="fold-body">
+          <div class="grid">
+            <label>Fire rate <input name="fireRate" type="text" inputmode="decimal" value="1"></label>
+            <label>Trigger
+              <select name="trigger">
+                <option value="auto">Auto</option>
+                <option value="semi">Semi</option>
+                <option value="burst">Burst</option>
+                <option value="charge">Charge</option>
+                <option value="held">Held</option>
+                <option value="spool">Spool</option>
+              </select>
+            </label>
+            <div id="burst-stats" hidden>
+              <label>Shots per burst <input name="burstCount" type="text" inputmode="decimal" value="3"></label>
+              <label>Burst delay <input name="burstDelay" type="text" inputmode="decimal" value="0" disabled></label>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="fold" open>
+        <summary>Mod bonuses %</summary>
+        <div class="fold-body">
+        <div class="grid">
+          <label>Base damage <input name="bonusBaseDamage" type="text" inputmode="decimal" value="0"></label>
+          <label>Faction damage <input name="bonusFaction" type="text" inputmode="decimal" value="0"></label>
+          <label>Multishot <input name="bonusMultishot" type="text" inputmode="decimal" value="0"></label>
+          <label>Crit chance <input name="bonusCritChance" type="text" inputmode="decimal" value="0"></label>
+          <label>Crit damage <input name="bonusCritDamage" type="text" inputmode="decimal" value="0"></label>
+          <label>Status chance <input name="bonusStatusChance" type="text" inputmode="decimal" value="0"></label>
+          <label>Status damage <input name="bonusStatusDamage" type="text" inputmode="decimal" value="0"></label>
+          <label>Fire rate <input name="bonusFireRate" type="text" inputmode="decimal" value="0"></label>
+          <label>Weakpoint <input name="bonusWeakPoint" type="text" inputmode="decimal" value="0"></label>
+          <label>Headshot <input name="bonusHeadshot" type="text" inputmode="decimal" value="0"></label>
+        </div>
+        </div>
+      </details>
+
+      <details class="fold" open>
+        <summary>Modded IPS &amp; combinations</summary>
+        <div class="fold-body">
+      <fieldset>
+        <legend>Modded IPS + Elements %</legend>
+
+        <p class="group-label">Physical</p>
+        <div class="grid">
+          <label>Impact <input name="bonusImpact" type="text" inputmode="decimal" value="0"></label>
+          <label>Puncture <input name="bonusPuncture" type="text" inputmode="decimal" value="0"></label>
+          <label>Slash <input name="bonusSlash" type="text" inputmode="decimal" value="0"></label>
+        </div>
+
+        <p class="group-label">Elemental</p>
+        <div class="grid">
+          <label>Heat <input name="bonusHeat" type="text" inputmode="decimal" value="0"></label>
+          <label>Cold <input name="bonusCold" type="text" inputmode="decimal" value="0"></label>
+          <label>Electricity <input name="bonusElectricity" type="text" inputmode="decimal" value="0"></label>
+          <label>Toxin <input name="bonusToxin" type="text" inputmode="decimal" value="0"></label>
+          <label>Tau <input name="bonusTau" type="text" inputmode="decimal" value="0"></label>
+        </div>
+
+        <p class="group-label">Elemental Combined</p>
+        <div class="grid">
+          <label>Blast <small>Heat + Cold</small><input name="bonusBlast" type="text" inputmode="decimal" value="0"></label>
+          <label>Radiation <small>Heat + Electricity</small><input name="bonusRadiation" type="text" inputmode="decimal" value="0"></label>
+          <label>Gas <small>Heat + Toxin</small><input name="bonusGas" type="text" inputmode="decimal" value="0"></label>
+          <label>Magnetic <small>Cold + Electricity</small><input name="bonusMagnetic" type="text" inputmode="decimal" value="0"></label>
+          <label>Viral <small>Cold + Toxin</small><input name="bonusViral" type="text" inputmode="decimal" value="0"></label>
+          <label>Corrosive <small>Electricity + Toxin</small><input name="bonusCorrosive" type="text" inputmode="decimal" value="0"></label>
+        </div>
+
+        <p class="group-label">Uncombined Elements</p>
+        <div class="grid">
+          <label>Heat <input name="uncombinedHeat" type="text" inputmode="decimal" value="0"></label>
+          <label>Cold <input name="uncombinedCold" type="text" inputmode="decimal" value="0"></label>
+          <label>Electricity <input name="uncombinedElectricity" type="text" inputmode="decimal" value="0"></label>
+          <label>Toxin <input name="uncombinedToxin" type="text" inputmode="decimal" value="0"></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Damage Combinations</legend>
+        <div class="grid">
+          <label>Physical
+            <select name="physicalCombo" disabled>
+              <option value="">None</option>
+              <option value="bind">Bind (Impact + Tau)</option>
+              <option value="marrow">Marrow (Puncture + Tau)</option>
+              <option value="rend">Rend (Slash + Tau)</option>
+            </select>
+          </label>
+        </div>
+        <p class="group-label">Elemental</p>
+        <div class="grid">
+          <label class="check"><input type="checkbox" name="comboBlast" value="blast" disabled><span>Blast <small>Heat + Cold</small></span></label>
+          <label class="check"><input type="checkbox" name="comboRadiation" value="radiation" disabled><span>Radiation <small>Heat + Electricity</small></span></label>
+          <label class="check"><input type="checkbox" name="comboGas" value="gas" disabled><span>Gas <small>Heat + Toxin</small></span></label>
+          <label class="check"><input type="checkbox" name="comboMagnetic" value="magnetic" disabled><span>Magnetic <small>Cold + Electricity</small></span></label>
+          <label class="check"><input type="checkbox" name="comboViral" value="viral" disabled><span>Viral <small>Cold + Toxin</small></span></label>
+          <label class="check"><input type="checkbox" name="comboCorrosive" value="corrosive" disabled><span>Corrosive <small>Electricity + Toxin</small></span></label>
+        </div>
+      </fieldset>
+        </div>
+      </details>
+
+      <details class="fold" open>
+        <summary>Misc.</summary>
+        <div class="fold-body">
+        <div class="grid">
+          <label>Body part
+            <select name="hitLocation">
+              <option value="body">Body shot</option>
+              <option value="weak">Weak point</option>
+              <option value="head">Headshot</option>
+            </select>
+          </label>
+        </div>
+        <div class="stack">
+          <div class="field-label">
+            <span>Extra Multipliers</span>
+            <button type="button" class="help" aria-label="How extra multipliers work">?
+              <span class="help-tip" role="tooltip">One multiplier per line. Blank lines are skipped, and a line can use simple arithmetic such as 1.5+0.25. The lines multiply together. That product multiplies base damage after base-damage mods, so it scales hit damage and damage over time.</span>
+            </button>
+          </div>
+          <textarea name="finalMultipliers" rows="5" spellcheck="false"></textarea>
+        </div>
+        </div>
+      </details>
+    </form>
+
+    <div class="readouts">
+    <details class="fold result-fold" open>
+      <summary>
+        <span>Simulated DPS</span>
+        <button type="button" class="help" aria-label="How Simulated DPS works">?
+          <span class="help-tip" role="tooltip">Simulated DPS models the weapon across the Time Elapsed window and turns that window into DPS. Gun hits, status stacks, and damage over time are included. The calculator uses average luck for crits, status procs, multishot, and Blast rolls, so the numbers are expected results rather than one random fight.</span>
+        </button>
+        <div class="results-head" id="simulated-head">
+          <input type="checkbox" name="quantize" form="build-form" hidden>
+        </div>
+      </summary>
+      <div class="fold-body" aria-live="polite">
+        <label id="time-elapsed" class="graph-seconds">Time Elapsed
+          <input type="text" inputmode="decimal" name="graphSeconds" form="build-form" value="10">
+          s
+        </label>
+        <div id="results-body"></div>
+      </div>
+    </details>
+
+    <details class="fold result-fold" open>
+      <summary>
+        <span>Damage Breakdown</span>
+        <button type="button" class="help" aria-label="How Damage Breakdown works">?
+          <span class="help-tip" role="tooltip">Damage Breakdown is the single-shot view. It does not include damage-over-time DPS. It can report each DoT tick’s damage, but it cannot fold those ticks into the total damage per second. Use Simulated DPS to see DoT DPS over the time window.</span>
+        </button>
+        <div class="results-head" id="breakdown-head"></div>
+      </summary>
+      <div class="fold-body" aria-live="polite">
+        <div id="breakdown-body"></div>
+      </div>
+    </details>
+
+    <!-- Bucket summary is hidden for now. The markup and render code stay in place so it can be shown again later, once a better place for it is chosen. -->
+    <details class="fold bucket-panel" open hidden>
+      <summary>Bucket summary</summary>
+      <div id="bucket-body" class="fold-body" aria-live="polite"></div>
+    </details>
+
+    <aside class="panel readout">
+      <details class="json-fold">
+        <summary>
+          <span>JSON Input/Output</span>
+          <button type="button" id="save-log">Save</button>
+        </summary>
+        <div class="json-fold-body" aria-live="polite">
+          <p id="calc-summary" class="summary">Formula not added yet.</p>
+          <h3>Sent to damage.js</h3>
+          <pre id="calc-input"></pre>
+          <h3>Returned</h3>
+          <pre id="calc-output"></pre>
+        </div>
+      </details>
+    </aside>
+    </div>
+  </main>
+  </div>
+
+  <div id="page-info" hidden>
+    <div id="info-drawer" class="drawer info-drawer">
+      <nav class="drawer-panel info-index" aria-label="Info index">
+        <h2>Index</h2>
+        <a href="#info-order">Order of the formula</a>
+        <a href="#info-crit">Critical hits</a>
+        <a href="#info-status">Status chance</a>
+        <a href="#info-stacks">Stacks</a>
+        <a href="#info-dots">Damage over time</a>
+      </nav>
+      <button type="button" id="info-toggle" class="drawer-tab" aria-expanded="false" aria-controls="info-drawer" aria-label="Open index">
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+    </div>
+    <article class="info">
+      <header class="top">
+        <p class="eyebrow">How this calculator works</p>
+        <h1>Damage calculation</h1>
+      </header>
+      <p>This page describes the model in the calculator as it is now. When a formula or a status rule changes, this page is updated with it. The formulas follow the weapon-side rules on the Warframe wiki for <a href="https://wiki.warframe.com/w/Damage" target="_blank" rel="noopener noreferrer">Damage</a> and <a href="https://wiki.warframe.com/w/Damage/Calculation" target="_blank" rel="noopener noreferrer">Damage calculation</a>. Enemy armor, shields, health types, and the damage modifiers enemies take from each faction are outside the model. The faction bonus entered on the weapon is included.</p>
+
+      <section id="info-order">
+        <h2>Order of the formula</h2>
+        <p>Each projectile tab is one pellet. A tab with no damage is ignored. Fire rate, trigger, burst timing, hit location, and the progenitor bonus are shared. The shot adds the finished pellets together. Status procs from every pellet land on the same target.</p>
+
+        <h3>1. Progenitor</h3>
+        <p>The progenitor bonus is a percent of the tab’s total listed damage, including physical, elemental, and already combined types. The percent is capped at 60. That amount is added to the chosen progenitor element before any mods.</p>
+        <p class="formula">bonus = total listed damage × progenitor % / 100</p>
+
+        <h3>2. Physical mods and Tau</h3>
+        <p><a href="https://wiki.warframe.com/w/Damage/Impact_Damage" target="_blank" rel="noopener noreferrer">Impact</a>, <a href="https://wiki.warframe.com/w/Damage/Puncture_Damage" target="_blank" rel="noopener noreferrer">Puncture</a>, and <a href="https://wiki.warframe.com/w/Damage/Slash_Damage" target="_blank" rel="noopener noreferrer">Slash</a> mods multiply only that type’s base damage. A mod for a type the weapon does not have adds nothing.</p>
+        <p class="formula">modded IPS = base IPS × (1 + IPS mod % / 100)</p>
+        <p>A <a href="https://wiki.warframe.com/w/Damage/Tau_Damage" target="_blank" rel="noopener noreferrer">Tau</a> mod adds a share of the total base. Innate Tau stays Tau unless a physical combination is made.</p>
+        <p class="formula">modded Tau = total base × Tau mod % / 100</p>
+        <p><a href="https://wiki.warframe.com/w/Damage/Bind_Damage" target="_blank" rel="noopener noreferrer">Bind</a>, <a href="https://wiki.warframe.com/w/Damage/Marrow_Damage" target="_blank" rel="noopener noreferrer">Marrow</a>, and <a href="https://wiki.warframe.com/w/Damage/Rend_Damage" target="_blank" rel="noopener noreferrer">Rend</a> need the matching base physical type, a mod for that type, and a Tau mod. The combined amount is modded IPS plus innate Tau plus modded Tau. The calculator does not read mod slot order. If more than one combination is available, it uses the one selected in Damage Combinations.</p>
+
+        <h3>3. Elements and combinations</h3>
+        <p>A primary element mod adds a share of the total base, and the weapon’s own amount of that element is kept.</p>
+        <p class="formula">element = base element + (total base × element mod % / 100)</p>
+        <p>A checked combination merges those two primary amounts into <a href="https://wiki.warframe.com/w/Damage/Blast_Damage" target="_blank" rel="noopener noreferrer">Blast</a>, <a href="https://wiki.warframe.com/w/Damage/Radiation_Damage" target="_blank" rel="noopener noreferrer">Radiation</a>, <a href="https://wiki.warframe.com/w/Damage/Gas_Damage" target="_blank" rel="noopener noreferrer">Gas</a>, <a href="https://wiki.warframe.com/w/Damage/Magnetic_Damage" target="_blank" rel="noopener noreferrer">Magnetic</a>, <a href="https://wiki.warframe.com/w/Damage/Viral_Damage" target="_blank" rel="noopener noreferrer">Viral</a>, or <a href="https://wiki.warframe.com/w/Damage/Corrosive_Damage" target="_blank" rel="noopener noreferrer">Corrosive</a>. Each primary element can be used once. An unchecked element stays separate even when the combination is possible. Elements have to be on the same projectile to combine.</p>
+        <p>A combined-element mod then adds that combined type from the total base. It does not join a primary combination.</p>
+        <p>Uncombined element mods are added after combinations. They stay <a href="https://wiki.warframe.com/w/Damage/Heat_Damage" target="_blank" rel="noopener noreferrer">Heat</a>, <a href="https://wiki.warframe.com/w/Damage/Cold_Damage" target="_blank" rel="noopener noreferrer">Cold</a>, <a href="https://wiki.warframe.com/w/Damage/Electricity_Damage" target="_blank" rel="noopener noreferrer">Electricity</a>, or <a href="https://wiki.warframe.com/w/Damage/Toxin_Damage" target="_blank" rel="noopener noreferrer">Toxin</a> even when Blast or another combination used those elements. They do not make a new combination available.</p>
+        <p class="formula">uncombined = total base × uncombined % / 100</p>
+
+        <h3>4. Quantization, base damage, and extra multipliers</h3>
+        <p>The damage engine can round each type to steps of 1/32 of the pre-mod total, as described under <a href="https://wiki.warframe.com/w/Damage/Calculation#Quantization" target="_blank" rel="noopener noreferrer">Quantization</a>. The control for that is hidden, and saved logs can still turn it on. Quantization changes the hit. <a href="https://wiki.warframe.com/w/Damage/Calculation#Damage_Over_Time" target="_blank" rel="noopener noreferrer">Damage-over-time ticks</a> keep the unquantized base.</p>
+        <p><a href="https://wiki.warframe.com/w/Calculating_Bonuses" target="_blank" rel="noopener noreferrer">Base-damage mods</a> then multiply the finished pellet. Extra Multipliers are one factor per line, multiplied together, and applied in the same step. That product scales both the hit and damage over time.</p>
+        <p class="formula">pellet = composed damage × (1 + base damage % / 100) × extra multipliers</p>
+
+        <h3>5. Multishot, faction, and fire rate</h3>
+        <p><a href="https://wiki.warframe.com/w/Multishot" target="_blank" rel="noopener noreferrer">Multishot</a> is the tab’s base multishot times one plus the multishot bonus. The whole number of pellets is fired, and the leftover fraction is the chance of one more pellet. Faction damage multiplies the shot.</p>
+        <p class="formula">shot = pellet × base multishot × (1 + multishot % / 100) × (1 + faction % / 100)</p>
+        <p><a href="https://wiki.warframe.com/w/Fire_Rate" target="_blank" rel="noopener noreferrer">Fire rate</a> is shots per second after the fire-rate bonus. On a burst weapon, the burst delay is part of the cycle, so the effective rate is the shots in the burst divided by the modded cycle time.</p>
+        <p class="formula">fire rate = base fire rate × (1 + fire rate % / 100)</p>
+        <p class="formula">burst cycle = ((shots per burst − 1) × burst delay + 1 / base fire rate) / (1 + fire rate % / 100)</p>
+      </section>
+
+      <section id="info-crit">
+        <h2>Critical hits</h2>
+        <p><a href="https://wiki.warframe.com/w/Critical_Hit" target="_blank" rel="noopener noreferrer">Critical chance</a> is the base chance times one plus the crit-chance mods. <a href="https://wiki.warframe.com/w/Damage/Puncture_Damage" target="_blank" rel="noopener noreferrer">Puncture</a> adds a flat 5% per whole stack, up to 25% at 5 stacks. That addition happens after the mods.</p>
+        <p class="formula">crit chance = base crit chance × (1 + crit chance % / 100) + (0.05 × Puncture stacks)</p>
+        <p>Critical damage is the base multiplier times one plus the crit-damage mods. <a href="https://wiki.warframe.com/w/Damage/Cold_Damage" target="_blank" rel="noopener noreferrer">Cold</a> adds a flat amount after that. One Cold stack adds 0.10. Each further stack through 9 adds 0.05, so 9 stacks add 0.50. Ten stacks add 1.00.</p>
+        <p class="formula">crit multiplier = base multiplier × (1 + crit damage % / 100) + Cold bonus</p>
+        <p>A chance of 100% or less is a mix of a normal hit and a tier 1 crit. Above 100%, the whole part is the guaranteed tier and the fraction is the chance of the next tier. The calculator averages those tiers. It does not roll one fight’s crits.</p>
+        <p>Tier 0 uses only the hit-location multiplier. A higher tier uses:</p>
+        <p class="formula">tier multiplier = location × (1 + tier × (headcrit × crit multiplier − 1))</p>
+        <p>A body shot uses location 1 and headcrit 1. A <a href="https://wiki.warframe.com/w/Enemy_Body_Parts#Weak_Point_Hits" target="_blank" rel="noopener noreferrer">weak point</a> uses the weapon’s headshot multiplier plus the weak-point bonus, and headcrit stays 1. A headshot uses <a href="https://wiki.warframe.com/w/Critical_Hit#Critical_Headshots" target="_blank" rel="noopener noreferrer">headcrit</a> 2, unless the weapon’s headshot multiplier is 1. A 1× headshot multiplier never gains that crit bonus or the weak-point bonus, even if headshot mods raise the multiplier. Headshot mods still apply.</p>
+        <p class="formula">weak point = headshot multiplier + weak-point bonus</p>
+        <p class="formula">headshot = (headshot multiplier + 1.5 × weak-point bonus) × (1 + headshot bonus)</p>
+        <p>Gun DPS is the average crit-tier shot damage times fire rate. When Puncture or Cold is on the target, the simulated gun line uses the stacks from before each shot, because the shot’s own Puncture or Cold is applied after that shot’s damage.</p>
+      </section>
+
+      <section id="info-status">
+        <h2>Status chance</h2>
+        <p><a href="https://wiki.warframe.com/w/Status_Effect" target="_blank" rel="noopener noreferrer">Status chance</a> is the base chance times one plus the status-chance mods. Each pellet rolls on its own. Up to 100%, that chance is the expected number of procs. Above 100%, the whole number is guaranteed and the fraction is the chance of one more proc.</p>
+        <p class="formula">status chance = base status chance × (1 + status chance % / 100)</p>
+        <p>Each proc picks a type by that type’s share of the pellet’s damage. A type with no damage cannot proc. Multishot repeats the pellet, and each pellet keeps its own status chance.</p>
+        <p><a href="https://wiki.warframe.com/w/Damage/Tau_Damage" target="_blank" rel="noopener noreferrer">Tau</a> multiplies status chance by 1 plus 0.10 per whole stack, up to ×2 at 10 stacks. A fraction of a stack adds nothing. The first shot sees no Tau yet. Each later shot uses the Tau stacks still active from earlier shots, and those stacks also raise how many procs that later shot adds. A proc already on the target keeps the rate it was applied with.</p>
+        <p class="formula">Tau multiplier = 1 + (0.10 × whole Tau stacks)</p>
+      </section>
+
+      <section id="info-stacks">
+        <h2>Stacks</h2>
+        <p>Each <a href="https://wiki.warframe.com/w/Status_Effect" target="_blank" rel="noopener noreferrer">status</a> stack has its own timer. A new proc of the same type adds a stack. When a stack’s duration ends, that stack is gone. A type with a cap drops the oldest stack when a new one would pass the cap. The stack graph counts the procs still inside that window, including the shot at the current moment, and stops at the cap. Status duration mods are not in the calculator, so every duration below is the unmodded duration.</p>
+        <table>
+          <thead>
+            <tr><th>Status</th><th>Duration</th><th>Cap</th><th>What the calculator does with it</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Impact_Damage" target="_blank" rel="noopener noreferrer">Impact</a></td><td>6 s</td><td>5</td><td>Shown on the stack graph. It does not change damage.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Puncture_Damage" target="_blank" rel="noopener noreferrer">Puncture</a></td><td>10 s</td><td>5</td><td>+5% critical chance per whole stack. The enemy’s own damage reduction is not modeled.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Slash_Damage" target="_blank" rel="noopener noreferrer">Slash</a></td><td>6 s of ticks</td><td>None</td><td>Each proc is its own bleed. See damage over time.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Heat_Damage" target="_blank" rel="noopener noreferrer">Heat</a></td><td>Refreshed while firing</td><td>None</td><td>Each proc keeps its own crit. The graph counts every Heat proc whose 1 second delay has passed, and those procs stay for the rest of the window.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Cold_Damage" target="_blank" rel="noopener noreferrer">Cold</a></td><td>6 s</td><td>10</td><td>Adds critical damage. At 10 stacks the target freezes for 3 seconds, further Cold is ignored, and Cold is set to 3 when the freeze ends. The slow is not modeled.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Electricity_Damage" target="_blank" rel="noopener noreferrer">Electricity</a></td><td>6 s</td><td>None</td><td>Each proc ticks on its own. The chain to nearby enemies is not modeled.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Toxin_Damage" target="_blank" rel="noopener noreferrer">Toxin</a></td><td>6 s of ticks</td><td>None</td><td>Each proc is its own poison. See damage over time.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Tau_Damage" target="_blank" rel="noopener noreferrer">Tau</a></td><td>8 s</td><td>10</td><td>Raises status chance for later shots.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Blast_Damage" target="_blank" rel="noopener noreferrer">Blast</a></td><td>1.5 s each</td><td>10</td><td>Each proc detonates on its own timer, or the 10 newest procs detonate when the stack reaches 10.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Radiation_Damage" target="_blank" rel="noopener noreferrer">Radiation</a></td><td>12 s</td><td>10</td><td>Shown on the stack graph. Confusion is not modeled.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Gas_Damage" target="_blank" rel="noopener noreferrer">Gas</a></td><td>6 s</td><td>10</td><td>The cloud ticks. Past 10, the newest procs are the ones kept.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Magnetic_Damage" target="_blank" rel="noopener noreferrer">Magnetic</a></td><td>6 s</td><td>10</td><td>Multiplies damage to shields and Overguard. The shield numbers themselves are not simulated.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Viral_Damage" target="_blank" rel="noopener noreferrer">Viral</a></td><td>6 s</td><td>10</td><td>Multiplies damage to health. The health numbers themselves are not simulated.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Corrosive_Damage" target="_blank" rel="noopener noreferrer">Corrosive</a></td><td>8 s</td><td>10</td><td>Shown on the stack graph. Armor strip is not modeled.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Bind_Damage" target="_blank" rel="noopener noreferrer">Bind</a>, <a href="https://wiki.warframe.com/w/Damage/Marrow_Damage" target="_blank" rel="noopener noreferrer">Marrow</a>, <a href="https://wiki.warframe.com/w/Damage/Rend_Damage" target="_blank" rel="noopener noreferrer">Rend</a></td><td>—</td><td>—</td><td>The combined damage is part of the hit. Their status effects are not modeled.</td></tr>
+          </tbody>
+        </table>
+        <p><a href="https://wiki.warframe.com/w/Damage/Viral_Damage" target="_blank" rel="noopener noreferrer">Viral</a> and <a href="https://wiki.warframe.com/w/Damage/Magnetic_Damage" target="_blank" rel="noopener noreferrer">Magnetic</a> use the same curve. The first whole stack multiplies damage by 2. Each further stack adds 0.25, up to 4.25 at 10 stacks. A fraction of a stack adds nothing. That multiplier is taken from the stacks at the moment the damage happens, so a tick that is already running grows when a new Viral or Magnetic stack lands, and drops when one expires. It is not stored on the proc.</p>
+        <p class="formula">Viral or Magnetic = 1, or 2 + (0.25 × (whole stacks − 1))</p>
+        <p>The stack count at a sampled shot includes the procs that shot just applied. The <a href="https://wiki.warframe.com/w/Damage/Viral_Damage" target="_blank" rel="noopener noreferrer">wiki rule for Viral</a> is that the hit deals its direct damage before the new Viral stack is applied, so the applying hit does not boost itself. Electricity and Gas ticks that land at the same moment as a Viral proc do take the new multiplier.</p>
+      </section>
+
+      <section id="info-dots">
+        <h2>Damage over time</h2>
+        <p><a href="https://wiki.warframe.com/w/Damage_over_Time" target="_blank" rel="noopener noreferrer">Damage over time</a> ticks use modded base damage. That base is the projectile’s total after the progenitor bonus, times extra multipliers, times base-damage mods, times faction. Physical and elemental mods do not raise it. Faction is applied again on the tick, and status damage multiplies the tick.</p>
+        <p class="formula">modded base = total after progenitor × extra multipliers × (1 + base damage % / 100) × (1 + faction % / 100)</p>
+        <p>The crit stored on a proc is the average critical multiplier of the hit that applied it, including the hit location. Puncture and Cold on that hit are the stacks from before the shot. A later Puncture or Cold stack does not change a proc that is already ticking. If the applying hit’s crit was higher because earlier stacks were already up, that proc keeps the higher value for its whole life.</p>
+
+        <h3>Slash, Heat, Electricity, Toxin, and Gas</h3>
+        <p class="formula">Slash tick = 0.35 × modded base × faction × status damage × crit</p>
+        <p class="formula">Heat, Electricity, Toxin, or Gas tick = 0.5 × modded base × (1 + that mod % / 100) × faction × status damage × crit</p>
+        <p><a href="https://wiki.warframe.com/w/Damage/Slash_Damage" target="_blank" rel="noopener noreferrer">Slash</a> ignores Slash mods. <a href="https://wiki.warframe.com/w/Damage/Heat_Damage" target="_blank" rel="noopener noreferrer">Heat</a>, <a href="https://wiki.warframe.com/w/Damage/Electricity_Damage" target="_blank" rel="noopener noreferrer">Electricity</a>, and <a href="https://wiki.warframe.com/w/Damage/Toxin_Damage" target="_blank" rel="noopener noreferrer">Toxin</a> use only the matching mod percent. An uncombined Heat mod adds Heat damage to the hit and does not raise the Heat tick’s element multiplier. <a href="https://wiki.warframe.com/w/Damage/Gas_Damage" target="_blank" rel="noopener noreferrer">Gas</a> uses a direct Gas mod only, not the Heat and Toxin that combined into Gas.</p>
+        <p>Slash and Toxin wait 1 second, then tick once a second for 6 ticks. Electricity and Gas tick immediately and stay active for 6 seconds. Gas stops at 10 procs. Heat waits 1 second. A new Heat proc refreshes the burn, and each Heat proc keeps the crit from the shot that applied it.</p>
+        <p>At each moment, DoT DPS is the tick damage times the procs that are inside their tick window. Procs are weighted by the Tau multiplier and the crit ratio of the shot that applied them.</p>
+
+        <h3>Blast</h3>
+        <p><a href="https://wiki.warframe.com/w/Damage/Blast_Damage" target="_blank" rel="noopener noreferrer">Blast</a> does not tick. Each proc lasts 1.5 seconds and then detonates for its own damage. One proc is:</p>
+        <p class="formula">Blast proc = 0.3 × modded base × faction × status damage × crit</p>
+        <p>Heat, Cold, and Blast mods do not increase that proc. The area explosion does not hit the target that detonated, and it is not included.</p>
+        <p>Each projectile rolls its Blast procs separately. A shot can add zero, one, or more whole procs. When the stack reaches 10, the 10 most recent procs detonate and the stack is emptied. Any older proc that no longer fits is discarded and deals no damage. Blast overflow past 10 is not described on the <a href="https://wiki.warframe.com/w/Damage/Blast_Damage" target="_blank" rel="noopener noreferrer">Blast</a> wiki page. Discarding those extra procs matches player tests from after the <a href="https://www.warframe.com/en/patch-notes/pc/36-0-0" target="_blank" rel="noopener noreferrer">June 2024 Blast rework</a>: a <a href="https://forums.warframe.com/topic/1432468-blast-procs-beyond-10-not-applying/" target="_blank" rel="noopener noreferrer">January 2025 forum report</a> that procs past 10 are not applied, an <a href="https://forums.warframe.com/topic/1470841-applying-more-than-10-blast-procs-doesnt-seem-to-have-any-effect/" target="_blank" rel="noopener noreferrer">October 2025 forum thread</a> and <a href="https://www.reddit.com/r/Warframe/comments/1o69g6w/if_i_apply_more_than_10_blast_procs_per_shot_do/" target="_blank" rel="noopener noreferrer">Reddit post</a> where extras vanished with the explosion, and an <a href="https://www.reddit.com/r/Warframe/comments/1vz0uz2/why_blast_is_bad_on_beam_weapons_and_most_hitscan/" target="_blank" rel="noopener noreferrer">August 2026 Reddit post</a> that reports the same loss on beam weapons. One shot detonates once, which those reports describe as one detonation for procs that land together. A proc that reaches 1.5 seconds before the stack hits 10 detonates alone. Damage outside the Time Elapsed window is left out of the graph.</p>
+        <p>A shot applies a whole number of Blast procs, and that number can change from shot to shot. When it can change, the Blast damage line averages 32 fights of those rolls, so the DPS stays stable while typing, and a taller spike means more of those fights detonated on the same shot. The stack graph uses the expected fractional count, so that line stays smooth. Each point on the Blast chart is the Blast damage paid in that slice of time. The dashed line is the average of the chart, which is the Blast damage over the window. When overflow discards Blast procs, a warning under the Blast chart reports both the Blast DPS lost and the total DoT DPS lost. Each percent is the lost Blast DPS divided by the DPS that would have been paid if those discarded procs had detonated. Other DoTs make the total DoT DPS loss smaller than the Blast DPS loss.</p>
+      </section>
+
+    </article>
+  </div>
+
+  <script src="damage.js"></script>
+  <script src="main.js"></script>
+  <script src="wiki.js"></script>
+</body>
+</html>
