@@ -61,7 +61,9 @@
  *
  * Crit applies to that finished damage.
  * Final crit chance = base chance × (1 + crit chance mods).
- * Final crit multiplier = base multiplier × (1 + crit damage mods).
+ * The base critical multiplier is clamped to 0–32 and quantized with step 32/4095
+ * before percentage crit-damage mods.
+ * Final crit multiplier = quantized base multiplier × (1 + crit damage mods).
  * Tier 0 ignores the crit multiplier. Higher tiers use
  * 1 + tier × (headcrit × crit multiplier − 1).
  * Body shots and non-head weak points use headcrit 1.
@@ -72,7 +74,12 @@
  * Weak point: base headshot multiplier + weakpoint bonus.
  * Headshot: (base headshot multiplier + 1.5 × weakpoint bonus) × (1 + headshot bonus).
  *
- * Enemy armor, shields, health types, and faction modifiers are out of scope.
+ * Enemy shields, health types, and faction modifiers are out of scope.
+ * Enemy armor is modeled for Simulated DPS when Heat or Corrosive is on the weapon.
+ * Enemy damage reduction is 90% × sqrt(net armor / 2700) while net armor is at most 2700.
+ * After armor, each damage type that is still present has a minimum damage of 1.
+ * Corrosive removes 26% armor on the first stack, then 6% per stack, up to 80% at 10.
+ * Heat ramps armor strip to 50% over 2 seconds. Heat and Corrosive multiply together.
  */
 
 const PROGENITOR_ELEMENTS = [
@@ -344,6 +351,123 @@ function stackedDamageMultiplier(stacks) {
   return 1 + 1 + 0.25 * (count - 1);
 }
 
+const ENEMY_ARMOR_CAP = 2700;
+const HEAT_ARMOR_DURATION = 6;
+const HEAT_STRIP_STEP = 0.5;
+const HEAT_STRIP_STEPS = 4;
+const HEAT_REGAIN_STEP = 1.5;
+
+function hasArmorStrip(damage) {
+  return (Number(damage && damage.heat) || 0) > 0 || (Number(damage && damage.corrosive) || 0) > 0;
+}
+
+function clampEnemyArmor(value) {
+  const armor = Number(value);
+  if (!Number.isFinite(armor)) return ENEMY_ARMOR_CAP;
+  return Math.min(ENEMY_ARMOR_CAP, Math.max(0, armor));
+}
+
+function enemyDamageReduction(armor) {
+  const value = Math.max(0, Number(armor) || 0);
+  if (value <= 0) return 0;
+  if (value <= ENEMY_ARMOR_CAP) return 0.9 * Math.sqrt(value / ENEMY_ARMOR_CAP);
+  return value / (value + 300);
+}
+
+function corrosiveArmorStrip(stacks) {
+  const count = Math.min(10, Math.max(0, Math.floor(Number(stacks) || 0)));
+  if (count <= 0) return 0;
+  return 0.2 + 0.06 * count;
+}
+
+function heatStripFromSteps(steps) {
+  const count = Math.max(0, Math.min(HEAT_STRIP_STEPS, Math.floor(Number(steps) || 0)));
+  return 1 - Math.pow(0.5, count / HEAT_STRIP_STEPS);
+}
+
+function heatArmorStrip(time, heatStart, heatUntil, expireSteps) {
+  if (heatStart == null || time + 1e-9 < heatStart) return 0;
+  if (heatUntil == null || time <= heatUntil + 1e-9) {
+    return heatStripFromSteps((time - heatStart) / HEAT_STRIP_STEP);
+  }
+  const startSteps = Math.max(0, Math.min(HEAT_STRIP_STEPS, Math.floor(Number(expireSteps) || 0)));
+  const lost = Math.floor((time - heatUntil) / HEAT_REGAIN_STEP + 1e-9);
+  return heatStripFromSteps(Math.max(0, startSteps - lost));
+}
+
+function armorState(baseArmor, heatStrip, corrosiveStacks) {
+  const corrosiveStrip = corrosiveArmorStrip(corrosiveStacks);
+  const armor = clampEnemyArmor(baseArmor) * (1 - heatStrip) * (1 - corrosiveStrip);
+  const reduction = enemyDamageReduction(armor);
+  return {
+    armor: armor,
+    heatStrip: heatStrip,
+    corrosiveStrip: corrosiveStrip,
+    reduction: reduction,
+    multiplier: 1 - reduction
+  };
+}
+
+function armorTimeline(damage, statusProcs, stacks, fireRate, seconds, enemyArmor) {
+  const present = hasArmorStrip(damage);
+  const baseArmor = clampEnemyArmor(enemyArmor);
+  const times = stacks && stacks.length
+    ? stacks.map(function (point) { return point.time; })
+    : graphSampleTimes(fireRate, seconds);
+  const perShot = statusProcs && statusProcs.perShot && statusProcs.perShot.types
+    ? statusProcs.perShot.types
+    : {};
+  const heatProcs = perShot.heat ? Number(perShot.heat.procs) || 0 : 0;
+  const points = [];
+  let heatStart = null;
+  let heatUntil = null;
+  let expireSteps = 0;
+
+  times.forEach(function (time, index) {
+    if (heatProcs > 0) {
+      if (heatStart == null || (heatUntil != null && time > heatUntil + 1e-9)) {
+        heatStart = time;
+        expireSteps = 0;
+      }
+      heatUntil = time + HEAT_ARMOR_DURATION;
+    } else if (heatUntil != null && time > heatUntil + 1e-9 && expireSteps <= 0) {
+      expireSteps = Math.floor((heatUntil - heatStart) / HEAT_STRIP_STEP + 1e-9);
+    }
+
+    const heatStrip = heatArmorStrip(time, heatStart, heatUntil, expireSteps);
+    const sample = stacks && stacks.length
+      ? (stacks[index] && Math.abs(stacks[index].time - time) < 1e-9 ? stacks[index] : stacks.filter(function (point) {
+        return Math.abs(point.time - time) < 1e-9;
+      })[0] || stacks[index])
+      : null;
+    const prior = index > 0 ? points[index - 1] : null;
+    const corrosiveNow = stackAmount(sample, "corrosive");
+    const corrosivePrior = prior ? prior.corrosiveStacks : 0;
+    const current = armorState(baseArmor, heatStrip, corrosiveNow);
+    const beforeShot = armorState(baseArmor, heatStrip, corrosivePrior);
+    points.push({
+      time: time,
+      shots: sample && sample.shots != null
+        ? sample.shots
+        : Math.floor(time * fireRate + 1e-9) + 1,
+      heatStrip: heatStrip,
+      corrosiveStacks: corrosiveNow,
+      armor: current.armor,
+      reduction: current.reduction,
+      multiplier: current.multiplier,
+      shotArmor: beforeShot.armor,
+      shotReduction: beforeShot.reduction,
+      shotMultiplier: beforeShot.multiplier
+    });
+  });
+
+  points.span = times.span || graphSecondsOf(seconds);
+  points.present = present;
+  points.baseArmor = baseArmor;
+  points.active = present && baseArmor > 0;
+  return points;
+}
+
 function stackAmount(point, type) {
   if (!point || !point.types) return 0;
   const found = point.types.filter(function (entry) { return entry.type === type; })[0];
@@ -366,6 +490,54 @@ function checkboxDebuffs(input, damage) {
   };
 }
 
+function quantizeBaseCriticalMultiplier(baseCritMultiplier) {
+  const value = Number(baseCritMultiplier);
+  if (!Number.isFinite(value)) return 0;
+  const clamped = Math.min(32, Math.max(0, value));
+  const code = Math.floor(clamped * 4095 / 32 + 0.5);
+  return code * 32 / 4095;
+}
+
+function applyArmorMinimum(value, original) {
+  if (!(Number(original) > 0)) return 0;
+  const amount = Number(value) || 0;
+  return amount < 1 ? 1 : amount;
+}
+
+function armoredTypeDamage(damage, armorMultiplier) {
+  const scale = Number(armorMultiplier);
+  const multiplier = Number.isFinite(scale) ? scale : 1;
+  const armored = {};
+  let total = 0;
+  Object.keys(damage || {}).forEach(function (type) {
+    const value = Number(damage[type]) || 0;
+    if (!(value > 0)) {
+      armored[type] = 0;
+      return;
+    }
+    const reduced = multiplier < 1 ? applyArmorMinimum(value * multiplier, value) : value;
+    armored[type] = reduced;
+    total += reduced;
+  });
+  return { damage: armored, total: total };
+}
+
+function armoredShotTotal(tierDamage, shots, armorMultiplier) {
+  const count = Number(shots);
+  const pelletCount = count > 0 ? count : 1;
+  const pellet = {};
+  Object.keys(tierDamage || {}).forEach(function (type) {
+    pellet[type] = (Number(tierDamage[type]) || 0) / pelletCount;
+  });
+  return armoredTypeDamage(pellet, armorMultiplier).total * pelletCount;
+}
+
+function armoredAverageFromCrit(crit, shots, armorMultiplier) {
+  return (crit && crit.tiers || []).reduce(function (total, tier) {
+    return total + armoredShotTotal(tier.damage, shots, armorMultiplier) * ((Number(tier.chance) || 0) / 100);
+  }, 0);
+}
+
 function applyCrit(damage, input, extras) {
   const bonuses = input.bonuses || {};
   const added = extras || {};
@@ -373,7 +545,7 @@ function applyCrit(damage, input, extras) {
   const chanceMods = (Number(bonuses.critChance) || 0) / 100;
   const finalChance = Math.max(0, baseChance * (1 + chanceMods) + (Number(added.critChance) || 0));
 
-  const baseMultiplier = Number(input.critMultiplier) || 0;
+  const baseMultiplier = quantizeBaseCriticalMultiplier(input.critMultiplier);
   const critDamageMods = (Number(bonuses.critDamage) || 0) / 100;
   const finalMultiplier = baseMultiplier * (1 + critDamageMods) + (Number(added.critMultiplier) || 0);
 
@@ -674,7 +846,35 @@ function blastRandom(seed) {
   };
 }
 
-function simulateBlastOnce(sources, fireRate, seconds, random) {
+function blastArmorMultiplier(armor, shot, fireRate) {
+  if (!armor || !armor.active || !(fireRate > 0)) return 1;
+  const sample = nearestArmorAt(armor, shot / fireRate);
+  return sample ? Number(sample.multiplier) || 0 : 1;
+}
+
+function nearestArmorAt(armor, time) {
+  if (!armor || !armor.length) return null;
+  let best = armor[0];
+  let bestDelta = Math.abs((Number(best.time) || 0) - time);
+  for (let index = 1; index < armor.length; index++) {
+    const delta = Math.abs((Number(armor[index].time) || 0) - time);
+    if (delta < bestDelta) {
+      best = armor[index];
+      bestDelta = delta;
+    }
+  }
+  return best;
+}
+
+function armoredBlastAmount(amount, factor, armorMultiplier) {
+  const count = Number(amount) || 0;
+  const proc = Number(factor) || 0;
+  if (!(count > 0) || !(proc > 0)) return 0;
+  if (!(armorMultiplier < 1)) return count * proc;
+  return count * applyArmorMinimum(proc * armorMultiplier, proc);
+}
+
+function simulateBlastOnce(sources, fireRate, seconds, random, armor) {
   const span = graphSecondsOf(seconds);
   const lastShot = Math.max(0, Math.floor(span * fireRate + 1e-6));
   const atShot = [];
@@ -700,8 +900,9 @@ function simulateBlastOnce(sources, fireRate, seconds, random) {
   for (let shot = 0; shot <= lastShot; shot++) {
     const time = shot / fireRate;
     let damage = 0;
+    const armorMultiplier = blastArmorMultiplier(armor, shot, fireRate);
     while (head < tail && expires[head] <= time + 1e-9) {
-      damage += amounts[head] * factors[head];
+      damage += armoredBlastAmount(amounts[head], factors[head], armorMultiplier);
       head += 1;
     }
     for (let sourceIndex = 0; sourceIndex < list.length; sourceIndex++) {
@@ -732,13 +933,13 @@ function simulateBlastOnce(sources, fireRate, seconds, random) {
     if (stacks >= BLAST_CAP - 1e-9) {
       let stackDamage = 0;
       for (let index = head; index < tail; index++) {
-        stackDamage += amounts[index] * factors[index];
+        stackDamage += armoredBlastAmount(amounts[index], factors[index], armorMultiplier);
       }
       let need = BLAST_CAP;
       let paid = 0;
       for (let index = tail - 1; index >= head && need > 1e-9; index--) {
         const take = Math.min(amounts[index], need);
-        paid += take * factors[index];
+        paid += armoredBlastAmount(take, factors[index], armorMultiplier);
         need -= take;
       }
       damage += paid;
@@ -756,16 +957,16 @@ function simulateBlastOnce(sources, fireRate, seconds, random) {
   return { lastShot: lastShot, atShot: atShot, damageAtShot: damageAtShot, discardedAtShot: discardedAtShot };
 }
 
-function simulateBlast(sources, fireRate, seconds) {
+function simulateBlast(sources, fireRate, seconds, armor) {
   const expected = (sources || []).some(function (source) { return source.expected; });
   const trials = !expected && blastNeedsTrials(sources) ? BLAST_TRIALS : 1;
-  const first = simulateBlastOnce(sources, fireRate, seconds, blastRandom(1));
+  const first = simulateBlastOnce(sources, fireRate, seconds, blastRandom(1), armor);
   if (trials === 1) return first;
   const atShot = first.atShot.slice();
   const damageAtShot = first.damageAtShot.slice();
   const discardedAtShot = first.discardedAtShot.slice();
   for (let trial = 1; trial < trials; trial++) {
-    const next = simulateBlastOnce(sources, fireRate, seconds, blastRandom(1 + trial * 9973));
+    const next = simulateBlastOnce(sources, fireRate, seconds, blastRandom(1 + trial * 9973), armor);
     for (let shot = 0; shot < atShot.length; shot++) {
       atShot[shot] += next.atShot[shot] || 0;
       damageAtShot[shot] += next.damageAtShot[shot] || 0;
@@ -780,10 +981,10 @@ function simulateBlast(sources, fireRate, seconds) {
   return { lastShot: first.lastShot, atShot: atShot, damageAtShot: damageAtShot, discardedAtShot: discardedAtShot };
 }
 
-function blastDpsTimeline(sources, fireRate, seconds) {
+function blastDpsTimeline(sources, fireRate, seconds, armor) {
   const times = graphSampleTimes(fireRate, seconds);
   if (!times.length || !(sources && sources.length) || !(fireRate > 0)) return [];
-  const sim = simulateBlast(sources, fireRate, seconds);
+  const sim = simulateBlast(sources, fireRate, seconds, armor);
   let previousShot = -1;
   let previousTime = 0;
   let pending = 0;
@@ -819,7 +1020,8 @@ function blastDpsTimeline(sources, fireRate, seconds) {
     discardedAtShot: sim.discardedAtShot,
     paid: paid,
     discarded: discarded,
-    lossPercent: potential > 0 ? discarded / potential * 100 : 0
+    lossPercent: potential > 0 ? discarded / potential * 100 : 0,
+    armored: !!(armor && armor.active)
   };
   return points;
 }
@@ -1120,6 +1322,99 @@ function stackTimeline(damage, statusProcs, fireRate, seconds) {
   return points;
 }
 
+function armorMultiplierAt(armor, time, shotArmor) {
+  if (!armor || !armor.active) return 1;
+  const sample = nearestArmorAt(armor, time);
+  if (!sample) return 1;
+  return shotArmor ? (Number(sample.shotMultiplier) || 0) : (Number(sample.multiplier) || 0);
+}
+
+function armoredDotDpsTimeline(dots, statusProcs, fireRate, seconds, scales, stacks, input, baseAdditional, armor) {
+  const ticking = (dots || []).filter(function (dot) { return dot.detail === "per tick"; });
+  if (!ticking.length || !(fireRate > 0) || !armor || !armor.active) {
+    return dotDpsTimeline(dots, statusProcs, fireRate, seconds, scales, stacks, input, baseAdditional);
+  }
+  const perShot = statusProcs && statusProcs.perShot && statusProcs.perShot.types
+    ? statusProcs.perShot.types
+    : {};
+  const critRatios = shotCritRatios(stacks, input, fireRate, baseAdditional);
+  const times = graphSampleTimes(fireRate, seconds);
+  if (!times.length) return [];
+
+  const points = times.map(function (time) {
+    const armorMultiplier = armorMultiplierAt(armor, time, false);
+    const types = ticking.map(function (dot) {
+      const window = DOT_WINDOWS[dot.type];
+      const procsPerShot = perShot[dot.type] ? Number(perShot[dot.type].procs) || 0 : 0;
+      const dps = armoredDotWeight(time, fireRate, window, scales, critRatios, procsPerShot, Number(dot.tick) || 0, armorMultiplier);
+      return {
+        type: dot.type,
+        dps: roundCalc(dps)
+      };
+    });
+    const shotsFired = Math.floor(time * fireRate + 1e-9) + 1;
+    return {
+      time: time,
+      shots: shotsFired,
+      types: types,
+      total: roundCalc(types.reduce(function (sum, type) { return sum + type.dps; }, 0))
+    };
+  });
+  points.span = times.span;
+  return points;
+}
+
+function armoredDotWeight(time, fireRate, window, scales, critRatios, procsPerShot, tick, armorMultiplier) {
+  if (!(procsPerShot > 0) || !(fireRate > 0) || !(tick > 0)) return 0;
+  let first = 0;
+  let last = -1;
+  if (window.refresh) {
+    if (time < window.delay) return 0;
+    last = Math.floor((time - window.delay) * fireRate + 1e-9);
+  } else {
+    const earliest = (time - window.start) * fireRate;
+    const latest = (time - window.end) * fireRate;
+    first = Math.max(0, Math.floor(earliest + 1e-9) + 1);
+    last = Math.floor(latest + 1e-9);
+  }
+  if (last < first) return 0;
+  let remaining = window.cap > 0 ? window.cap : Infinity;
+  let total = 0;
+  for (let shot = last; shot >= first && remaining > 1e-9; shot--) {
+    const take = Math.min(remaining, procsPerShot);
+    const tau = scales ? scales[shot] || 1 : 1;
+    const crit = critRatios && critRatios[shot] != null ? critRatios[shot] : 1;
+    const shotTick = tick * crit;
+    const armoredTick = armorMultiplier < 1 ? applyArmorMinimum(shotTick * armorMultiplier, shotTick) : shotTick;
+    total += take * tau * armoredTick;
+    remaining -= take;
+  }
+  return total;
+}
+
+function armoredBulletDpsTimeline(profiles, fireRate, stacks, armor) {
+  if (!(fireRate > 0) || !stacks || !stacks.length || !armor || !armor.active) return [];
+  const points = stacks.map(function (point, index) {
+    const prior = index > 0 ? stacks[index - 1] : null;
+    const armorMultiplier = armorMultiplierAt(armor, point.time, true);
+    const average = (profiles || []).reduce(function (total, profile) {
+      const crit = applyCrit(profile.shotDamage, profile.view, debuffExtras(
+        stackAmount(prior, "puncture"),
+        stackAmount(prior, "cold")
+      ));
+      return total + armoredAverageFromCrit(crit, profile.shots, armorMultiplier);
+    }, 0);
+    return {
+      time: point.time,
+      shots: point.shots,
+      types: [{ type: "hit", dps: roundCalc(average * fireRate) }],
+      total: roundCalc(average * fireRate)
+    };
+  });
+  points.span = stacks.span;
+  return points;
+}
+
 function dotDpsTimeline(dots, statusProcs, fireRate, seconds, scales, stacks, input, baseAdditional) {
   const ticking = (dots || []).filter(function (dot) { return dot.detail === "per tick"; });
   if (!ticking.length || !(fireRate > 0)) return [];
@@ -1232,9 +1527,9 @@ function composeProfile(input, base, name, shotScale, extra) {
   applyUncombinedElements(mods.damage, progenitor.base, input.bonuses);
   const damageBonus = ((input.bonuses && Number(input.bonuses.baseDamage)) || 0) / 100;
   const baseScale = (1 + damageBonus) * extra;
-  const composed = input.quantize
-    ? quantizeDamage(mods.damage, sumDamage(progenitor.base))
-    : mods.damage;
+  const composed = input.quantize === false
+    ? mods.damage
+    : quantizeDamage(mods.damage, sumDamage(progenitor.base));
   const perProjectile = scaleDamage(composed, baseScale);
   return {
     name: name,
@@ -1403,6 +1698,7 @@ function calculateDamage(input) {
     : ownStatus;
   const statusProcs = mergeStatus(shownStatus);
   const stacks = stackTimeline(perProjectile, baseStatus, fireRate, input.graphSeconds);
+  const armor = armorTimeline(perProjectile, baseStatus, stacks, fireRate, input.graphSeconds, input.enemyArmor);
   const baseCrits = profiles.map(function (profile) {
     return applyCrit(profile.shotDamage, profile.view);
   });
@@ -1411,7 +1707,7 @@ function calculateDamage(input) {
   });
   const sharedCrit = critsMatch(crits);
   const crit = sharedCrit ? mergeCrit(crits) : crits[0];
-  const blastLine = blastDpsTimeline(profiles.map(function (profile, index) {
+  const blastSources = profiles.map(function (profile, index) {
     const blastProcs = ownStatus[index] && ownStatus[index].perShot && ownStatus[index].perShot.types
       ? ownStatus[index].perShot.types.blast
       : null;
@@ -1432,7 +1728,11 @@ function calculateDamage(input) {
         averageAdditionalMultiplier(baseCrits[index])
       )
     };
-  }).filter(Boolean), fireRate, input.graphSeconds);
+  }).filter(Boolean);
+  const blastLine = blastDpsTimeline(blastSources, fireRate, input.graphSeconds);
+  const armoredBlastLine = armor.active
+    ? blastDpsTimeline(blastSources, fireRate, input.graphSeconds, armor)
+    : [];
   const dotDps = sumSeries([].concat(profiles.map(function (profile, index) {
     return dotDpsTimeline(
       dotTicks(input, profile.dotBase, profile.perProjectile, baseCrits[index]),
@@ -1445,9 +1745,25 @@ function calculateDamage(input) {
       averageAdditionalMultiplier(baseCrits[index])
     );
   }), [blastLine]));
+  const armoredDotDps = armor.active
+    ? sumSeries([].concat(profiles.map(function (profile, index) {
+      return armoredDotDpsTimeline(
+        dotTicks(input, profile.dotBase, profile.perProjectile, baseCrits[index]),
+        ownStatus[index],
+        fireRate,
+        input.graphSeconds,
+        stacks.tauScales,
+        stacks,
+        profile.view,
+        averageAdditionalMultiplier(baseCrits[index]),
+        armor
+      );
+    }), [armoredBlastLine]))
+    : [];
   const bulletDps = sumSeries(profiles.map(function (profile) {
     return bulletDpsTimeline(profile.shotDamage, profile.view, fireRate, stacks);
   }));
+  const armoredBulletDps = armoredBulletDpsTimeline(profiles, fireRate, stacks, armor);
   const dots = [];
   profiles.forEach(function (profile, index) {
     dotTicks(input, profile.dotBase, profile.perProjectile, crits[index]).forEach(function (dot) {
@@ -1500,8 +1816,12 @@ function calculateDamage(input) {
     dots: dots,
     dotDps: dotDps,
     bulletDps: bulletDps,
+    armoredDotDps: armoredDotDps,
+    armoredBulletDps: armoredBulletDps,
     stacks: stacks,
-    blastOverflow: blastLine.overflow || null
+    armor: armor,
+    blastOverflow: blastLine.overflow || null,
+    armoredBlastOverflow: armoredBlastLine.overflow || null
   };
 }
 

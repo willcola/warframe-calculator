@@ -670,6 +670,11 @@ label small {
 
 .debuff-panel .graph-seconds input { width: 4.5rem; }
 
+.debuff-panel .graph-seconds input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .results-head .check { color: var(--muted); }
 
 .results h2,

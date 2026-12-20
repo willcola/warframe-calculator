@@ -272,6 +272,7 @@ function readBuild() {
     finalMultipliers: readFinalMultipliers(),
     quantize: form.elements.quantize.checked,
     graphSeconds: readGraphSeconds(),
+    enemyArmor: readEnemyArmor(),
     bonuses: {
       baseDamage: n("bonusBaseDamage"),
       faction: n("bonusFaction"),
@@ -314,6 +315,23 @@ function readGraphSeconds() {
   if (!text) return 10;
   const value = evaluateArithmetic(text);
   return value >= 0 ? value : 10;
+}
+
+function readEnemyArmor() {
+  const field = form.elements.enemyArmor;
+  const text = field && field.value.trim();
+  if (!text) return 2700;
+  const value = evaluateArithmetic(text);
+  if (value == null) return 2700;
+  return Math.min(2700, Math.max(0, value));
+}
+
+function clampEnemyArmorField() {
+  const field = form.elements.enemyArmor;
+  if (!field) return;
+  const text = field.value.trim();
+  if (/^[-+]?\d*\.?\d+$/.test(text) && Number(text) > 2700) field.value = "2700";
+  if (/^[-+]?\d*\.?\d+$/.test(text) && Number(text) < 0) field.value = "0";
 }
 
 function clampProgenitorPercent() {
@@ -378,6 +396,7 @@ function syncBurstFields() {
 
 function render() {
   clampProgenitorPercent();
+  clampEnemyArmorField();
   syncBurstFields();
   saveActiveBase();
   const build = readBuild();
@@ -390,7 +409,8 @@ function render() {
     cold: !!debuffMax.cold,
     tau: !!debuffMax.tau,
     viral: !!debuffMax.viral,
-    magnetic: !!debuffMax.magnetic
+    magnetic: !!debuffMax.magnetic,
+    corrosive: !!debuffMax.corrosive
   };
   const result = calculateDamage(build);
 
@@ -424,6 +444,7 @@ const DAMAGE_NAMES = {
 };
 
 const DAMAGE_ORDER = Object.keys(DAMAGE_NAMES);
+DAMAGE_NAMES.armor = "Damage reduction";
 const DOT_COLORS = {
   slash: "#e15b64",
   heat: "#f08a2c",
@@ -438,6 +459,7 @@ const DOT_COLORS = {
   radiation: "#d4f25a",
   viral: "#5dcaa5",
   tau: "#e07ad4",
+  armor: "#c4a46a",
   bind: "#b48cff",
   marrow: "#d98b6a",
   rend: "#c45c8a",
@@ -449,7 +471,7 @@ const DOT_COLORS = {
 const resultsBody = document.querySelector("#results-body");
 const breakdownBody = document.querySelector("#breakdown-body");
 const bucketBody = document.querySelector("#bucket-body");
-const debuffMax = { puncture: true, cold: true, tau: true, viral: true, magnetic: true };
+const debuffMax = { puncture: true, cold: true, tau: true, viral: true, magnetic: true, corrosive: true };
 const reportOpen = {
   raw: true,
   health: false,
@@ -490,6 +512,9 @@ function debuffOptions(damage) {
   }
   if ((Number(damage && damage.magnetic) || 0) > 0) {
     options.push({ id: "magnetic", label: "Magnetic", detail: "10 stacks, +325% damage to shields and Overguard" });
+  }
+  if ((Number(damage && damage.corrosive) || 0) > 0) {
+    options.push({ id: "corrosive", label: "Corrosive", detail: "10 stacks, 80% armor strip" });
   }
   return options;
 }
@@ -532,6 +557,26 @@ function settingsMenu(config) {
   panel.appendChild(settingsChoice(quantizeBox, "Quantize damage"));
 
   if (config.seconds) panel.appendChild(config.seconds);
+
+  if (config.armor) {
+    const armorField = form.elements.enemyArmor;
+    const armorLabel = document.createElement("label");
+    armorLabel.className = "graph-seconds";
+    armorLabel.appendChild(document.createTextNode("Enemy Armor"));
+    const armorInput = document.createElement("input");
+    armorInput.type = "text";
+    armorInput.inputMode = "decimal";
+    armorInput.className = "enemy-armor-input";
+    armorInput.value = armorField.value;
+    armorInput.disabled = !config.armorEnabled;
+    armorInput.addEventListener("input", function () {
+      armorField.value = armorInput.value;
+      config.keepOpen();
+      render();
+    });
+    armorLabel.appendChild(armorInput);
+    panel.appendChild(armorLabel);
+  }
 
   (config.options || []).forEach(function (option) {
     const box = document.createElement("input");
@@ -739,13 +784,24 @@ function combinedAverage(profiles) {
   return { total: total, damage: damage };
 }
 
-function scaleDpsSeries(series, stacks, type) {
+function armorPointAt(armor, series, index, time) {
+  if (!armor || !armor.length) return null;
+  if (armor.length === series.length) return armor[index];
+  return nearestAt(armor, time);
+}
+
+function scaleDpsSeries(series, stacks, type, armor, shotArmor) {
   if (!series || !series.length) return [];
   const points = series.map(function (point, index) {
     const sample = stacks && stacks.length
       ? (stacks.length === series.length ? stacks[index] : nearestAt(stacks, point.time))
       : null;
-    const scale = stackedDamageMultiplier(stackAmount(sample, type));
+    const armorSample = armorPointAt(armor, series, index, point.time);
+    const viral = type ? stackedDamageMultiplier(stackAmount(sample, type)) : 1;
+    const armorScale = armorSample
+      ? (shotArmor ? armorSample.shotMultiplier : armorSample.multiplier)
+      : 1;
+    const scale = viral * armorScale;
     const types = (point.types || []).map(function (entry) {
       const next = Object.assign({}, entry);
       if (next.dps != null) next.dps = next.dps * scale;
@@ -760,10 +816,13 @@ function scaleDpsSeries(series, stacks, type) {
   return points;
 }
 
-function flatGunSeries(dps, stacks, type) {
+function flatGunSeries(dps, stacks, type, armor) {
   if (!stacks || !stacks.length) return [];
-  const points = stacks.map(function (point) {
-    const value = (Number(dps) || 0) * stackedDamageMultiplier(stackAmount(point, type));
+  const points = stacks.map(function (point, index) {
+    const armorSample = armorPointAt(armor, stacks, index, point.time);
+    const armorScale = armorSample ? armorSample.shotMultiplier : 1;
+    const viral = type ? stackedDamageMultiplier(stackAmount(point, type)) : 1;
+    const value = (Number(dps) || 0) * viral * armorScale;
     return {
       time: point.time,
       shots: point.shots,
@@ -810,23 +869,29 @@ function appendDpsTotals(parent, totals) {
   parent.appendChild(totalsRow);
 }
 
-function blastOverflowDiscarded(overflow, stacks, scaleType) {
+function blastOverflowDiscarded(overflow, stacks, scaleType, armor) {
   if (!overflow) return 0;
-  if (!scaleType) return Number(overflow.discarded) || 0;
+  if (!scaleType && !(armor && armor.active)) return Number(overflow.discarded) || 0;
   let discarded = 0;
   const discardedAtShot = overflow.discardedAtShot || [];
   const fireRate = Number(overflow.fireRate) || 0;
   for (let shot = 0; shot < discardedAtShot.length; shot++) {
+    const time = fireRate > 0 ? shot / fireRate : 0;
     const sample = stacks && stacks.length && fireRate > 0
-      ? nearestAt(stacks, shot / fireRate)
+      ? nearestAt(stacks, time)
       : null;
-    discarded += (Number(discardedAtShot[shot]) || 0) * stackedDamageMultiplier(stackAmount(sample, scaleType));
+    const armorSample = armor && armor.length && fireRate > 0
+      ? nearestAt(armor, time)
+      : null;
+    const viral = scaleType ? stackedDamageMultiplier(stackAmount(sample, scaleType)) : 1;
+    const armorScale = !overflow.armored && armorSample && armor.active ? armorSample.multiplier : 1;
+    discarded += (Number(discardedAtShot[shot]) || 0) * viral * armorScale;
   }
   return discarded;
 }
 
-function blastOverflowLosses(overflow, stacks, scaleType, dots, blastSeries) {
-  const discarded = blastOverflowDiscarded(overflow, stacks, scaleType);
+function blastOverflowLosses(overflow, stacks, scaleType, dots, blastSeries, armor) {
+  const discarded = blastOverflowDiscarded(overflow, stacks, scaleType, armor);
   if (!(discarded > 0)) return { blast: 0, dot: 0 };
   const span = dots && Number(dots.span) > 0 ? Number(dots.span) : 0;
   if (!(span > 0)) {
@@ -846,12 +911,12 @@ function blastOverflowLosses(overflow, stacks, scaleType, dots, blastSeries) {
   };
 }
 
-function renderChartFold(parent, key, bullets, dots, stacks, overflow, scaleType) {
-  if (!(bullets && bullets.length) && !(dots && dots.length) && !(stacks && stacks.length)) return;
-  renderDpsGraphs(parent, bullets, dots, stacks, key, overflow, scaleType);
+function renderChartFold(parent, key, bullets, dots, stacks, overflow, scaleType, armor) {
+  if (!(bullets && bullets.length) && !(dots && dots.length) && !(stacks && stacks.length) && !(armor && armor.length)) return;
+  renderDpsGraphs(parent, bullets, dots, stacks, key, overflow, scaleType, armor);
 }
 
-function renderDpsReport(parent, title, totals, chartKey, bullets, dots, stacks, foldKey, overflow, scaleType) {
+function renderDpsReport(parent, title, totals, chartKey, bullets, dots, stacks, foldKey, overflow, scaleType, armor) {
   const report = document.createElement("section");
   report.className = "dps-report";
   const body = foldKey ? sectionFold(report, title, foldKey, foldKey === "rawDps") : report;
@@ -861,7 +926,7 @@ function renderDpsReport(parent, title, totals, chartKey, bullets, dots, stacks,
     report.appendChild(heading);
   }
   appendDpsTotals(body, totals);
-  renderChartFold(body, chartKey, bullets, dots, stacks, overflow, scaleType);
+  renderChartFold(body, chartKey, bullets, dots, stacks, overflow, scaleType, armor);
   parent.appendChild(report);
 }
 
@@ -962,7 +1027,20 @@ function addChartNote(parent, text) {
   parent.appendChild(note);
 }
 
-function renderDpsGraphs(parent, bullets, dots, stacks, chartKey, overflow, scaleType) {
+function armorReductionSeries(armor) {
+  if (!armor || !armor.length) return [];
+  const points = armor.map(function (point) {
+    return {
+      time: point.time,
+      shots: point.shots,
+      types: [{ type: "armor", dps: (Number(point.reduction) || 0) * 100 }]
+    };
+  });
+  points.span = armor.span;
+  return points;
+}
+
+function renderDpsGraphs(parent, bullets, dots, stacks, chartKey, overflow, scaleType, armor) {
   const hasBlast = dots.length && dots[0].types.some(function (type) { return type.type === "blast"; });
   const dotSeries = hasBlast ? seriesWithout(dots, "blast") : dots;
   const blastSeries = hasBlast ? seriesOnly(dots, "blast") : [];
@@ -1004,7 +1082,7 @@ function renderDpsGraphs(parent, bullets, dots, stacks, chartKey, overflow, scal
     averageItem.appendChild(document.createTextNode("Average " + formatNumber(blastAverage)));
     blastLegend.appendChild(averageItem);
     blastBlock.appendChild(blastLegend);
-    const overflowLoss = blastOverflowLosses(overflow, stacks, scaleType, dots, blastSeries);
+    const overflowLoss = blastOverflowLosses(overflow, stacks, scaleType, dots, blastSeries, armor);
     if (overflowLoss.blast > 0 || overflowLoss.dot > 0) {
       const warning = document.createElement("div");
       warning.className = "warning-note";
@@ -1016,6 +1094,18 @@ function renderDpsGraphs(parent, bullets, dots, stacks, chartKey, overflow, scal
       warning.appendChild(dotLine);
       blastBlock.appendChild(warning);
     }
+  }
+  if (armor && armor.active) {
+    const armorBlock = chartFold(parent, "Damage reduction", chartKey + "-armor");
+    addChartNote(armorBlock, "Armor damage reduction at each moment");
+    const armorSeries = armorReductionSeries(armor);
+    armorBlock.appendChild(dotGraph(armorSeries, {
+      label: "Armor damage reduction at each moment",
+      includeTotal: false,
+      yMin: 0,
+      yMax: 100
+    }));
+    armorBlock.appendChild(dotLegend(armorSeries, false));
   }
   if (stacks && stacks.length) {
     const stackHelp = hasTauComboStacks(stacks) ? tauComboStackHelp() : null;
@@ -1138,6 +1228,10 @@ function renderResults(result, build) {
   const timeFocused = document.activeElement === timeField;
   const resultsHead = document.querySelector("#simulated-head");
   const previousMenu = resultsHead.querySelector(".results-menu");
+  const previousArmor = previousMenu && previousMenu.querySelector(".enemy-armor-input");
+  const armorFocused = previousArmor && document.activeElement === previousArmor;
+  const armorStart = armorFocused ? previousArmor.selectionStart : null;
+  const armorEnd = armorFocused ? previousArmor.selectionEnd : null;
   if (previousMenu) previousMenu.remove();
   resultsBody.textContent = "";
   const breakdownHead = document.querySelector("#breakdown-head");
@@ -1151,11 +1245,20 @@ function renderResults(result, build) {
   resultsHead.appendChild(settingsMenu({
     menuClass: "results-menu",
     seconds: timeElapsed,
+    armor: true,
+    armorEnabled: hasArmorStrip(result.perProjectile),
     isOpen: function () { return resultsMenuOpen; },
     toggle: function () { resultsMenuOpen = !resultsMenuOpen; },
     keepOpen: function () { resultsMenuOpen = true; }
   }));
   if (timeFocused) timeField.focus();
+  if (armorFocused) {
+    const armorInput = resultsHead.querySelector(".enemy-armor-input");
+    if (armorInput && !armorInput.disabled) {
+      armorInput.focus();
+      if (armorStart != null && armorEnd != null) armorInput.setSelectionRange(armorStart, armorEnd);
+    }
+  }
 
   const stacks = result.stacks || [];
   const bullets = result.bulletDps || [];
@@ -1172,7 +1275,7 @@ function renderResults(result, build) {
     result.blastOverflow,
     null
   );
-  renderTargetReport(result, "viral", "DPS vs Health", "healthGraph");
+  renderHealthReport(result);
   renderTargetReport(result, "magnetic", "DPS vs Shields/Overguard", "shieldGraph");
 
   breakdownHead.appendChild(settingsMenu({
@@ -1208,8 +1311,20 @@ function renderResults(result, build) {
   } else {
     renderProjectileDetails(listed[0], dots, 0, rawParent, 1);
   }
-  if (debuffMax.viral) {
-    renderStatGroup(reportFold(breakdownBody, "vs Health", "health"), listed, dots, average, result, stackedDamageMultiplier(10), false, "health", "subtle");
+  const healthArmor = breakdownHealthArmor(result);
+  if (debuffMax.viral || healthArmor.active) {
+    const viralScale = debuffMax.viral ? stackedDamageMultiplier(10) : 1;
+    renderStatGroup(
+      reportFold(breakdownBody, healthArmor.active ? "DPS vs Health w/ Armor" : "vs Health", "health"),
+      listed,
+      dots,
+      average,
+      result,
+      healthArmor.active ? { armor: healthArmor.multiplier, viral: viralScale } : viralScale,
+      false,
+      "health",
+      "subtle"
+    );
   }
   if (debuffMax.magnetic) {
     renderStatGroup(reportFold(breakdownBody, "vs Shields/Overguard", "shield"), listed, dots, average, result, stackedDamageMultiplier(10), false, "shield", "subtle");
@@ -1236,6 +1351,52 @@ function appendShotReadout(parent, averageDamage, dps) {
   parent.appendChild(row);
 }
 
+function breakdownHealthArmor(result) {
+  const damage = result.perProjectile || {};
+  const corrosiveOn = (Number(damage.corrosive) || 0) > 0;
+  const armor = readEnemyArmor();
+  if (!debuffMax.corrosive || !corrosiveOn || !(armor > 0)) {
+    return { active: false, multiplier: 1 };
+  }
+  const heatStrip = (Number(damage.heat) || 0) > 0 ? 0.5 : 0;
+  return {
+    active: true,
+    multiplier: armorState(armor, heatStrip, 10).multiplier
+  };
+}
+
+function renderHealthReport(result) {
+  const damage = result.perProjectile || {};
+  const armor = result.armor || [];
+  const hasViral = (Number(damage.viral) || 0) > 0;
+  const armorActive = !!(armor && armor.active);
+  if (!hasViral && !armorActive) return;
+  const stacks = result.stacks || [];
+  const viralType = hasViral ? "viral" : null;
+  const armorSeries = armorActive ? armor : null;
+  const bullets = armorActive
+    ? scaleDpsSeries(result.armoredBulletDps || [], stacks, viralType)
+    : scaleDpsSeries(result.bulletDps || [], stacks, viralType);
+  const dots = armorActive
+    ? scaleDpsSeries(result.armoredDotDps || [], stacks, viralType)
+    : scaleDpsSeries(result.dotDps || [], stacks, viralType);
+  const gunSeries = bullets.length ? bullets : flatGunSeries(result.dps, stacks, viralType, armorSeries);
+  const totals = scaledTotals(gunSeries, dots, Number(result.dps) || 0);
+  renderDpsReport(
+    resultsBody,
+    armorActive ? "DPS vs Health w/ Armor" : "DPS vs Health",
+    totals,
+    "healthGraph",
+    gunSeries,
+    dots,
+    stacks,
+    "healthDps",
+    armorActive ? (result.armoredBlastOverflow || result.blastOverflow) : result.blastOverflow,
+    viralType,
+    armorSeries
+  );
+}
+
 function renderTargetReport(result, type, title, key) {
   const damage = result.perProjectile || {};
   if (!((Number(damage[type]) || 0) > 0)) return;
@@ -1249,6 +1410,8 @@ function renderTargetReport(result, type, title, key) {
 
 function scaleListedProfile(profile, scale) {
   if (scale === 1 || !profile) return profile;
+  const armorScale = scale && typeof scale === "object" ? scale : null;
+  if (armorScale) return armoredListedProfile(profile, armorScale.armor, armorScale.viral);
   const crit = profile.crit ? Object.assign({}, profile.crit, {
     tiers: (profile.crit.tiers || []).map(function (tier) {
       const damage = {};
@@ -1264,6 +1427,46 @@ function scaleListedProfile(profile, scale) {
   });
 }
 
+function armoredListedProfile(profile, armorMultiplier, viralScale) {
+  if (!profile) return profile;
+  const shots = Number(profile.shots) > 0 ? Number(profile.shots) : 1;
+  const viral = Number(viralScale) || 1;
+  const armor = Number(armorMultiplier);
+  const multiplier = Number.isFinite(armor) ? armor : 1;
+  const crit = profile.crit ? Object.assign({}, profile.crit, {
+    tiers: (profile.crit.tiers || []).map(function (tier) {
+      const pellet = {};
+      Object.keys(tier.damage || {}).forEach(function (type) {
+        pellet[type] = (Number(tier.damage[type]) || 0) / shots;
+      });
+      const armored = armoredTypeDamage(pellet, multiplier);
+      const damage = {};
+      let total = 0;
+      Object.keys(armored.damage).forEach(function (type) {
+        damage[type] = armored.damage[type] * shots * viral;
+        total += damage[type];
+      });
+      return Object.assign({}, tier, { total: total, damage: damage });
+    })
+  }) : profile.crit;
+  const average = averageShot(crit || { tiers: [] }, { total: profile.average || 0, damage: {} });
+  return Object.assign({}, profile, {
+    average: average.total,
+    crit: crit
+  });
+}
+
+function scaledTick(tick, scale) {
+  const value = Number(tick) || 0;
+  if (scale && typeof scale === "object") {
+    const armor = Number(scale.armor);
+    const multiplier = Number.isFinite(armor) ? armor : 1;
+    const reduced = multiplier < 1 ? applyArmorMinimum(value * multiplier, value) : value;
+    return reduced * (Number(scale.viral) || 1);
+  }
+  return value * (scale || 1);
+}
+
 function renderStatGroup(parent, listed, dots, average, result, scale, hideTotal, foldPrefix, chartStyle) {
   const profiles = listed.map(function (profile) { return scaleListedProfile(profile, scale); });
   const combined = profiles.length > 1 ? combinedAverage(profiles) : null;
@@ -1271,8 +1474,8 @@ function renderStatGroup(parent, listed, dots, average, result, scale, hideTotal
   if (!hideTotal) {
     appendShotReadout(
       parent,
-      combined ? combined.total : (average.total || 0) * scale,
-      (Number(result.dps) || 0) * scale
+      combined ? combined.total : (profiles[0] ? profiles[0].average : average.total) || 0,
+      ((combined ? combined.total : (profiles[0] ? profiles[0].average : average.total)) || 0) * (Number(result.fireRate) || 0)
     );
   }
   if (profiles.length > 1) {
@@ -1356,7 +1559,7 @@ function renderProjectileDetails(profile, dots, index, parent, scale) {
       const title = dot.label || DAMAGE_NAMES[dot.type] || dot.type;
       addRow(dotBlock, [
         title,
-        formatNumber((Number(dot.tick) || 0) * (scale || 1)) + " " + (dot.detail || "per tick")
+        formatNumber(scaledTick(dot.tick, scale)) + " " + (dot.detail || "per tick")
       ]);
     });
   }
@@ -1735,8 +1938,9 @@ function applySavedInput(data) {
   form.elements.finalMultipliers.value = Array.isArray(data.finalMultipliers)
     ? data.finalMultipliers.map(String).join("\n")
     : "";
-  form.elements.quantize.checked = !!data.quantize;
+  form.elements.quantize.checked = data.quantize == null ? true : !!data.quantize;
   form.elements.graphSeconds.value = fieldText(data.graphSeconds, "10");
+  form.elements.enemyArmor.value = fieldText(data.enemyArmor, "2700");
 
   ELEMENTAL_COMBO_FIELDS.forEach(function (name) {
     form.elements[name].checked = false;
@@ -1748,7 +1952,7 @@ function applySavedInput(data) {
   if (data.physicalCombo) form.elements.physicalCombo.value = data.physicalCombo;
 
   const debuffs = data.debuffs || {};
-  ["puncture", "cold", "tau", "viral", "magnetic"].forEach(function (key) {
+  ["puncture", "cold", "tau", "viral", "magnetic", "corrosive"].forEach(function (key) {
     debuffMax[key] = debuffs[key] == null ? true : !!debuffs[key];
   });
   render();

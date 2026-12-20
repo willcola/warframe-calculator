@@ -254,7 +254,8 @@
           <span class="help-tip" role="tooltip">Simulated DPS models the weapon across the Time Elapsed window and turns that window into DPS. Gun hits, status stacks, and damage over time are included. The calculator uses average luck for crits, status procs, multishot, and Blast rolls, so the numbers are expected results rather than one random fight.</span>
         </button>
         <div class="results-head" id="simulated-head">
-          <input type="checkbox" name="quantize" form="build-form" hidden>
+          <input type="checkbox" name="quantize" form="build-form" hidden checked>
+          <input type="text" name="enemyArmor" form="build-form" value="2700" hidden>
         </div>
       </summary>
       <div class="fold-body" aria-live="polite">
@@ -312,6 +313,7 @@
         <a href="#info-crit">Critical hits</a>
         <a href="#info-status">Status chance</a>
         <a href="#info-stacks">Stacks</a>
+        <a href="#info-armor">Armor</a>
         <a href="#info-dots">Damage over time</a>
       </nav>
       <button type="button" id="info-toggle" class="drawer-tab" aria-expanded="false" aria-controls="info-drawer" aria-label="Open index">
@@ -325,7 +327,7 @@
         <p class="eyebrow">How this calculator works</p>
         <h1>Damage calculation</h1>
       </header>
-      <p>This page describes the model in the calculator as it is now. When a formula or a status rule changes, this page is updated with it. The formulas follow the weapon-side rules on the Warframe wiki for <a href="https://wiki.warframe.com/w/Damage" target="_blank" rel="noopener noreferrer">Damage</a> and <a href="https://wiki.warframe.com/w/Damage/Calculation" target="_blank" rel="noopener noreferrer">Damage calculation</a>. Enemy armor, shields, health types, and the damage modifiers enemies take from each faction are outside the model. The faction bonus entered on the weapon is included.</p>
+      <p>This page describes the model in the calculator as it is now. When a formula or a status rule changes, this page is updated with it. The formulas follow the weapon-side rules on the Warframe wiki for <a href="https://wiki.warframe.com/w/Damage" target="_blank" rel="noopener noreferrer">Damage</a> and <a href="https://wiki.warframe.com/w/Damage/Calculation" target="_blank" rel="noopener noreferrer">Damage calculation</a>. Enemy shields, health types, and the damage modifiers enemies take from each faction are outside the model. Enemy armor is included in Simulated DPS when Heat or Corrosive is on the weapon. The faction bonus entered on the weapon is included.</p>
 
       <section id="info-order">
         <h2>Order of the formula</h2>
@@ -351,7 +353,7 @@
         <p class="formula">uncombined = total base × uncombined % / 100</p>
 
         <h3>4. Quantization, base damage, and extra multipliers</h3>
-        <p>The damage engine can round each type to steps of 1/32 of the pre-mod total, as described under <a href="https://wiki.warframe.com/w/Damage/Calculation#Quantization" target="_blank" rel="noopener noreferrer">Quantization</a>. The control for that is hidden, and saved logs can still turn it on. Quantization changes the hit. <a href="https://wiki.warframe.com/w/Damage/Calculation#Damage_Over_Time" target="_blank" rel="noopener noreferrer">Damage-over-time ticks</a> keep the unquantized base.</p>
+        <p>Hits round each type to steps of 1/32 of the pre-mod total, as described under <a href="https://wiki.warframe.com/w/Damage/Calculation#Quantization" target="_blank" rel="noopener noreferrer">Quantization</a>. Quantization is on by default. Settings can still turn it off. Quantization changes the hit. <a href="https://wiki.warframe.com/w/Damage/Calculation#Damage_Over_Time" target="_blank" rel="noopener noreferrer">Damage-over-time ticks</a> keep the unquantized base.</p>
         <p><a href="https://wiki.warframe.com/w/Calculating_Bonuses" target="_blank" rel="noopener noreferrer">Base-damage mods</a> then multiply the finished pellet. Extra Multipliers are one factor per line, multiplied together, and applied in the same step. That product scales both the hit and damage over time.</p>
         <p class="formula">pellet = composed damage × (1 + base damage % / 100) × extra multipliers</p>
 
@@ -367,8 +369,9 @@
         <h2>Critical hits</h2>
         <p><a href="https://wiki.warframe.com/w/Critical_Hit" target="_blank" rel="noopener noreferrer">Critical chance</a> is the base chance times one plus the crit-chance mods. <a href="https://wiki.warframe.com/w/Damage/Puncture_Damage" target="_blank" rel="noopener noreferrer">Puncture</a> adds a flat 5% per whole stack, up to 25% at 5 stacks. That addition happens after the mods.</p>
         <p class="formula">crit chance = base crit chance × (1 + crit chance % / 100) + (0.05 × Puncture stacks)</p>
-        <p>Critical damage is the base multiplier times one plus the crit-damage mods. <a href="https://wiki.warframe.com/w/Damage/Cold_Damage" target="_blank" rel="noopener noreferrer">Cold</a> adds a flat amount after that. One Cold stack adds 0.10. Each further stack through 9 adds 0.05, so 9 stacks add 0.50. Ten stacks add 1.00.</p>
-        <p class="formula">crit multiplier = base multiplier × (1 + crit damage % / 100) + Cold bonus</p>
+        <p>The base critical multiplier is first clamped to 0–32 and quantized to steps of 32/4095, as described under <a href="https://wiki.warframe.com/w/Critical_Hit#Quantization" target="_blank" rel="noopener noreferrer">Critical Hit quantization</a>. Critical damage is that quantized base times one plus the crit-damage mods. <a href="https://wiki.warframe.com/w/Damage/Cold_Damage" target="_blank" rel="noopener noreferrer">Cold</a> adds a flat amount after that. One Cold stack adds 0.10. Each further stack through 9 adds 0.05, so 9 stacks add 0.50. Ten stacks add 1.00.</p>
+        <p class="formula">quantized base = code × 32 / 4095, where code = floor(clamp(base, 0, 32) × 4095 / 32 + 0.5)</p>
+        <p class="formula">crit multiplier = quantized base × (1 + crit damage % / 100) + Cold bonus</p>
         <p>A chance of 100% or less is a mix of a normal hit and a tier 1 crit. Above 100%, the whole part is the guaranteed tier and the fraction is the chance of the next tier. The calculator averages those tiers. It does not roll one fight’s crits.</p>
         <p>Tier 0 uses only the hit-location multiplier. A higher tier uses:</p>
         <p class="formula">tier multiplier = location × (1 + tier × (headcrit × crit multiplier − 1))</p>
@@ -398,7 +401,7 @@
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Impact_Damage" target="_blank" rel="noopener noreferrer">Impact</a></td><td>6 s</td><td>5</td><td>Shown on the stack graph. It does not change damage.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Puncture_Damage" target="_blank" rel="noopener noreferrer">Puncture</a></td><td>10 s</td><td>5</td><td>+5% critical chance per whole stack. The enemy’s own damage reduction is not modeled.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Slash_Damage" target="_blank" rel="noopener noreferrer">Slash</a></td><td>6 s of ticks</td><td>None</td><td>Each proc is its own bleed. See damage over time.</td></tr>
-            <tr><td><a href="https://wiki.warframe.com/w/Damage/Heat_Damage" target="_blank" rel="noopener noreferrer">Heat</a></td><td>Refreshed while firing</td><td>None</td><td>Each proc keeps its own crit. The graph counts every Heat proc whose 1 second delay has passed, and those procs stay for the rest of the window.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Heat_Damage" target="_blank" rel="noopener noreferrer">Heat</a></td><td>Refreshed while firing</td><td>None</td><td>Each proc keeps its own crit. The graph counts every Heat proc whose 1 second delay has passed, and those procs stay for the rest of the window. Heat also strips armor. See armor.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Cold_Damage" target="_blank" rel="noopener noreferrer">Cold</a></td><td>6 s</td><td>10</td><td>Adds critical damage. At 10 stacks the target freezes for 3 seconds, further Cold is ignored, and Cold is set to 3 when the freeze ends. The slow is not modeled.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Electricity_Damage" target="_blank" rel="noopener noreferrer">Electricity</a></td><td>6 s</td><td>None</td><td>Each proc ticks on its own. The chain to nearby enemies is not modeled.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Toxin_Damage" target="_blank" rel="noopener noreferrer">Toxin</a></td><td>6 s of ticks</td><td>None</td><td>Each proc is its own poison. See damage over time.</td></tr>
@@ -408,7 +411,7 @@
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Gas_Damage" target="_blank" rel="noopener noreferrer">Gas</a></td><td>6 s</td><td>10</td><td>The cloud ticks. Past 10, the newest procs are the ones kept.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Magnetic_Damage" target="_blank" rel="noopener noreferrer">Magnetic</a></td><td>6 s</td><td>10</td><td>Multiplies damage to shields and Overguard. The shield numbers themselves are not simulated.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Viral_Damage" target="_blank" rel="noopener noreferrer">Viral</a></td><td>6 s</td><td>10</td><td>Multiplies damage to health. The health numbers themselves are not simulated.</td></tr>
-            <tr><td><a href="https://wiki.warframe.com/w/Damage/Corrosive_Damage" target="_blank" rel="noopener noreferrer">Corrosive</a></td><td>8 s</td><td>10</td><td>Shown on the stack graph. Armor strip is not modeled.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Corrosive_Damage" target="_blank" rel="noopener noreferrer">Corrosive</a></td><td>8 s</td><td>10</td><td>Shown on the stack graph. Corrosive strips armor. See armor.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Bind_Damage" target="_blank" rel="noopener noreferrer">Bind</a></td><td>8 s assumed</td><td>10</td><td>Shown on the stack graph. Pull on kill is not modeled. The wiki does not list a duration, so the graph assumes 8 seconds until further testing.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Marrow_Damage" target="_blank" rel="noopener noreferrer">Marrow</a></td><td>8 s assumed</td><td>8</td><td>Shown on the stack graph. Damage redirection is not modeled. One enemy caps at 8 stacks. The 80% redirection cap across all enemies is not modeled. The wiki does not list a duration, so the graph assumes 8 seconds until further testing.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Rend_Damage" target="_blank" rel="noopener noreferrer">Rend</a></td><td>8 s assumed</td><td>10</td><td>Shown on the stack graph. Orb drop chance is not modeled. The wiki does not list a duration, so the graph assumes 8 seconds until further testing.</td></tr>
@@ -419,11 +422,25 @@
         <p>The stack count at a sampled shot includes the procs that shot just applied. The <a href="https://wiki.warframe.com/w/Damage/Viral_Damage" target="_blank" rel="noopener noreferrer">wiki rule for Viral</a> is that the hit deals its direct damage before the new Viral stack is applied, so the applying hit does not boost itself. Electricity and Gas ticks that land at the same moment as a Viral proc do take the new multiplier.</p>
       </section>
 
+      <section id="info-armor">
+        <h2>Armor</h2>
+        <p>Simulated DPS can include <a href="https://wiki.warframe.com/w/Armor" target="_blank" rel="noopener noreferrer">enemy armor</a>. The Enemy Armor input is in the Simulated DPS Settings menu. It defaults to 2700, stays disabled until Heat or Corrosive is on the weapon, and cannot go above 2700. While net armor is at most 2700, enemy damage reduction is:</p>
+        <p class="formula">damage reduction = 90% × √(net armor / 2700)</p>
+        <p>The hit and the damage-over-time ticks are multiplied by 1 minus that reduction. After that reduction, each damage type that is still present has a minimum damage of 1. A type that quantized to 0 stays 0. Armor applies to health damage. Shields and Overguard are not reduced by armor. Viral still multiplies health damage after armor.</p>
+        <p><a href="https://wiki.warframe.com/w/Damage/Corrosive_Damage" target="_blank" rel="noopener noreferrer">Corrosive</a> removes 26% of armor on the first whole stack, then 6% per further stack, up to 80% at 10 stacks. A fraction of a stack adds nothing. Each stack lasts 8 seconds. A gun hit uses the Corrosive stacks from before that shot. A tick at the same moment as a new Corrosive proc uses the new stack count.</p>
+        <p class="formula">Corrosive strip = 0, or 20% + (6% × whole stacks)</p>
+        <p><a href="https://wiki.warframe.com/w/Damage/Heat_Damage" target="_blank" rel="noopener noreferrer">Heat</a> starts armor strip at 0% when the proc lands. Every 0.5 seconds the remaining armor is multiplied by the fourth root of 0.5, so the strip is 0% / 15.9% / 29.3% / 40.5% / 50% over 2 seconds. Extra Heat procs do not speed that ramp. While firing, a new Heat proc refreshes the 6 second Heat duration, matching the Heat damage-over-time rule in this calculator. After Heat ends, armor returns every 1.5 seconds for 6 seconds: 50% / 40.5% / 29.3% / 15.9% / 0%.</p>
+        <p>Heat and Corrosive multiply. They do not add.</p>
+        <p class="formula">net armor = Enemy Armor × (1 − Heat strip) × (1 − Corrosive strip)</p>
+        <p>When Heat or Corrosive is on the weapon and Enemy Armor is greater than 0, Simulated DPS reports that result as DPS vs Health w/ Armor. The damage reduction graph under that report shows armor damage reduction at each moment.</p>
+        <p>Damage Breakdown can apply max Corrosive stacks from its Settings menu. When Corrosive is checked, Enemy Armor is greater than 0, and Corrosive is on the weapon, that health report is named DPS vs Health w/ Armor and uses 10 Corrosive stacks. If Heat is also on the weapon, that same report uses the full 50% Heat armor strip.</p>
+      </section>
+
       <section id="info-dots">
         <h2>Damage over time</h2>
         <p><a href="https://wiki.warframe.com/w/Damage_over_Time" target="_blank" rel="noopener noreferrer">Damage over time</a> ticks use modded base damage. That base is the projectile’s total after the progenitor bonus, times extra multipliers, times base-damage mods, times faction. Physical and elemental mods do not raise it. Faction is applied again on the tick, and status damage multiplies the tick.</p>
         <p class="formula">modded base = total after progenitor × extra multipliers × (1 + base damage % / 100) × (1 + faction % / 100)</p>
-        <p>The crit stored on a proc is the average critical multiplier of the hit that applied it, including the hit location. Puncture and Cold on that hit are the stacks from before the shot. A later Puncture or Cold stack does not change a proc that is already ticking. If the applying hit’s crit was higher because earlier stacks were already up, that proc keeps the higher value for its whole life.</p>
+        <p>The crit stored on a proc is the average critical multiplier of the hit that applied it, including the hit location and the quantized base critical multiplier. Puncture and Cold on that hit are the stacks from before the shot. A later Puncture or Cold stack does not change a proc that is already ticking. If the applying hit’s crit was higher because earlier stacks were already up, that proc keeps the higher value for its whole life.</p>
 
         <h3>Slash, Heat, Electricity, Toxin, and Gas</h3>
         <p class="formula">Slash tick = 0.35 × modded base × faction × status damage × crit</p>
