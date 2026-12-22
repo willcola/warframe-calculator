@@ -32,7 +32,7 @@
         <p id="wiki-message" class="wiki-message" role="status"></p>
       </form>
       <label class="log-load">Load log
-        <input id="load-log" type="file" accept=".zip,.txt,application/zip,text/plain">
+        <input id="load-log" type="file" accept=".zip,.txt,.json,application/zip,text/plain,application/json">
       </label>
       <p id="load-message" class="wiki-message" role="status"></p>
     </div>
@@ -223,6 +223,26 @@
       </details>
 
       <details class="fold" open>
+        <summary>
+          <span>Primed?</span>
+          <button type="button" class="help" aria-label="What Primed means">?
+            <span class="help-tip" role="tooltip">Checked statuses are already on the enemy before the weapon starts firing. Simulated DPS starts each checked status at its max stacks, then those stacks expire unless the weapon keeps applying them. Damage Breakdown Settings are separate and do not change this.</span>
+          </button>
+        </summary>
+        <div class="fold-body">
+          <div class="grid primed-grid">
+            <label class="check"><input type="checkbox" name="primePuncture"><span>Puncture <small>5 stacks, +25% crit chance</small></span></label>
+            <label class="check"><input type="checkbox" name="primeCold"><span>Cold <small>10 stacks, +1.0 crit multiplier</small></span></label>
+            <label class="check"><input type="checkbox" name="primeTau"><span>Tau <small>10 stacks, +100% status chance</small></span></label>
+            <label class="check"><input type="checkbox" name="primeHeat"><span>Heat <small>50% armor strip</small></span></label>
+            <label class="check"><input type="checkbox" name="primeCorrosive"><span>Corrosive <small>10 stacks, 80% armor strip</small></span></label>
+            <label class="check"><input type="checkbox" name="primeViral"><span>Viral <small>+325% damage to health</small></span></label>
+            <label class="check"><input type="checkbox" name="primeMagnetic"><span>Magnetic <small>+325% damage to shields and Overguard</small></span></label>
+          </div>
+        </div>
+      </details>
+
+      <details class="fold" open>
         <summary>Misc.</summary>
         <div class="fold-body">
         <div class="grid">
@@ -282,7 +302,7 @@
     </details>
 
     <!-- Bucket summary is hidden for now. The markup and render code stay in place so it can be shown again later, once a better place for it is chosen. -->
-    <details class="fold bucket-panel" open hidden>
+    <details class="fold bucket-panel" open >
       <summary>Bucket summary</summary>
       <div id="bucket-body" class="fold-body" aria-live="polite"></div>
     </details>
@@ -406,6 +426,7 @@
       <section id="info-stacks">
         <h2>Stacks</h2>
         <p>Each <a href="https://wiki.warframe.com/w/Status_Effect" target="_blank" rel="noopener noreferrer">status</a> stack has its own timer. A new proc of the same type adds a stack. When a stack’s duration ends, that stack is gone. A type with a cap drops the oldest stack when a new one would pass the cap. The stack graph counts the procs still inside that window, including the shot at the current moment, and stops at the cap. Status duration mods are not in the calculator, so every duration below is the unmodded duration.</p>
+        <p>Primed? starts a checked debuff at its max stacks before the first shot. Those primed stacks are applied together at the start, then expire on that status’s duration unless the weapon applies the same status and keeps it up. Cold starts at 10 and freezes the target for 3 seconds. Heat has no stack cap, so a primed check starts one stack at second 0. Damage Breakdown Settings are separate and do not change the primed enemy.</p>
         <table>
           <thead>
             <tr><th>Status</th><th>Duration</th><th>Cap</th><th>What the calculator does with it</th></tr>
@@ -414,7 +435,7 @@
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Impact_Damage" target="_blank" rel="noopener noreferrer">Impact</a></td><td>6 s</td><td>5</td><td>Shown on the stack graph. It does not change damage.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Puncture_Damage" target="_blank" rel="noopener noreferrer">Puncture</a></td><td>10 s</td><td>5</td><td>+5% critical chance per whole stack. The enemy’s own damage reduction is not modeled.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Slash_Damage" target="_blank" rel="noopener noreferrer">Slash</a></td><td>6 s of ticks</td><td>None</td><td>Each proc is its own bleed. See damage over time.</td></tr>
-            <tr><td><a href="https://wiki.warframe.com/w/Damage/Heat_Damage" target="_blank" rel="noopener noreferrer">Heat</a></td><td>Refreshed while firing</td><td>None</td><td>Each proc keeps its own crit. The graph counts every Heat proc whose 1 second delay has passed, and those procs stay for the rest of the window. Heat also strips armor. See armor.</td></tr>
+            <tr><td><a href="https://wiki.warframe.com/w/Damage/Heat_Damage" target="_blank" rel="noopener noreferrer">Heat</a></td><td>Refreshed while firing</td><td>None</td><td>Each proc keeps its own crit. The graph counts a Heat proc from the moment it lands, including second 0, and those procs stay for 6 seconds. Heat damage still waits 1 second before the first tick. Heat also strips armor. See armor.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Cold_Damage" target="_blank" rel="noopener noreferrer">Cold</a></td><td>6 s</td><td>10</td><td>Adds critical damage. At 10 stacks the target freezes for 3 seconds, further Cold is ignored, and Cold is set to 3 when the freeze ends. The slow is not modeled.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Electricity_Damage" target="_blank" rel="noopener noreferrer">Electricity</a></td><td>6 s</td><td>None</td><td>Each proc ticks on its own. The chain to nearby enemies is not modeled.</td></tr>
             <tr><td><a href="https://wiki.warframe.com/w/Damage/Toxin_Damage" target="_blank" rel="noopener noreferrer">Toxin</a></td><td>6 s of ticks</td><td>None</td><td>Each proc is its own poison. See damage over time.</td></tr>
@@ -446,7 +467,7 @@
         <p>Heat and Corrosive multiply. They do not add.</p>
         <p class="formula">net armor = Enemy Armor × (1 − Heat strip) × (1 − Corrosive strip)</p>
         <p>When Heat or Corrosive is on the weapon and Enemy Armor is greater than 0, Simulated DPS reports that result as DPS vs Health w/ Armor. The damage reduction graph under that report shows armor damage reduction at each moment.</p>
-        <p>Damage Breakdown shows vs Health only when Viral is on the weapon. It shows DPS vs Health w/ Armor only when Heat or Corrosive is on the weapon and Enemy Armor is greater than 0. Heat uses the full 50% armor strip. Corrosive uses 10 stacks when Corrosive is checked in the Damage Breakdown Settings menu. Damage Breakdown shows vs Shields/Overguard only when Magnetic is on the weapon.</p>
+        <p>Primed? sets the statuses already on the enemy before the weapon starts firing. Those checks affect Simulated DPS only. Damage Breakdown Settings are separate. A debuff appears there only when the weapon is applying it or the enemy is primed with it, and a newly shown checkbox starts checked. Those checks choose which breakdown reports to show and which max stacks to calculate on. Damage Breakdown shows vs Health when Viral is checked and neither Heat nor Corrosive is checked. It shows DPS vs Health w/ Armor when Heat or Corrosive is checked and Enemy Armor is greater than 0. If Viral is also checked, that armor report includes the Viral health multiplier, and vs Health stays hidden. Heat uses the full 50% armor strip. Corrosive uses 10 stacks. Damage Breakdown shows vs Shields/Overguard when Magnetic is checked.</p>
       </section>
 
       <section id="info-dots">
@@ -466,7 +487,7 @@
         <p><a href="https://wiki.warframe.com/w/Damage/Blast_Damage" target="_blank" rel="noopener noreferrer">Blast</a> does not tick. Each proc lasts 1.5 seconds and then detonates for its own damage. One proc is:</p>
         <p class="formula">Blast proc = 0.3 × modded base × faction × status damage × crit</p>
         <p>Heat, Cold, and Blast mods do not increase that proc. The area explosion does not hit the target that detonated, and it is not included.</p>
-        <p>Each projectile rolls its Blast procs separately. A shot can add zero, one, or more whole procs. When the stack reaches 10, the 10 most recent procs detonate and the stack is emptied. Any older proc that no longer fits is discarded and deals no damage. Blast overflow past 10 is not described on the <a href="https://wiki.warframe.com/w/Damage/Blast_Damage" target="_blank" rel="noopener noreferrer">Blast</a> wiki page. Discarding those extra procs matches player tests from after the <a href="https://www.warframe.com/en/patch-notes/pc/36-0-0" target="_blank" rel="noopener noreferrer">June 2024 Blast rework</a>: a <a href="https://forums.warframe.com/topic/1432468-blast-procs-beyond-10-not-applying/" target="_blank" rel="noopener noreferrer">January 2025 forum report</a> that procs past 10 are not applied, an <a href="https://forums.warframe.com/topic/1470841-applying-more-than-10-blast-procs-doesnt-seem-to-have-any-effect/" target="_blank" rel="noopener noreferrer">October 2025 forum thread</a> and <a href="https://www.reddit.com/r/Warframe/comments/1o69g6w/if_i_apply_more_than_10_blast_procs_per_shot_do/" target="_blank" rel="noopener noreferrer">Reddit post</a> where extras vanished with the explosion, and an <a href="https://www.reddit.com/r/Warframe/comments/1vz0uz2/why_blast_is_bad_on_beam_weapons_and_most_hitscan/" target="_blank" rel="noopener noreferrer">August 2026 Reddit post</a> that reports the same loss on beam weapons. One shot detonates once, which those reports describe as one detonation for procs that land together. A proc that reaches 1.5 seconds before the stack hits 10 detonates alone. Damage outside the Time Elapsed window is left out of the graph.</p>
+        <p>Each projectile rolls its Blast procs separately and is applied before the next projectile. A projectile can add zero, one, or more whole procs. When the stack reaches 10, the stack detonates and is emptied. Overflow discards a proc only when the target is already at 9 stacks and that one projectile applies more than one Blast proc. A later projectile on the same shot then starts from the stacks left after that detonation. Blast overflow past 10 is not described on the <a href="https://wiki.warframe.com/w/Damage/Blast_Damage" target="_blank" rel="noopener noreferrer">Blast</a> wiki page. Discarding those extra procs matches player tests from after the <a href="https://www.warframe.com/en/patch-notes/pc/36-0-0" target="_blank" rel="noopener noreferrer">June 2024 Blast rework</a>: a <a href="https://forums.warframe.com/topic/1432468-blast-procs-beyond-10-not-applying/" target="_blank" rel="noopener noreferrer">January 2025 forum report</a> that procs past 10 are not applied, an <a href="https://forums.warframe.com/topic/1470841-applying-more-than-10-blast-procs-doesnt-seem-to-have-any-effect/" target="_blank" rel="noopener noreferrer">October 2025 forum thread</a> and <a href="https://www.reddit.com/r/Warframe/comments/1o69g6w/if_i_apply_more_than_10_blast_procs_per_shot_do/" target="_blank" rel="noopener noreferrer">Reddit post</a> where extras vanished with the explosion, and an <a href="https://www.reddit.com/r/Warframe/comments/1vz0uz2/why_blast_is_bad_on_beam_weapons_and_most_hitscan/" target="_blank" rel="noopener noreferrer">August 2026 Reddit post</a> that reports the same loss on beam weapons. One shot detonates once, which those reports describe as one detonation for procs that land together. A proc that reaches 1.5 seconds before the stack hits 10 detonates alone. Damage outside the Time Elapsed window is left out of the graph.</p>
         <p>A shot applies a whole number of Blast procs, and that number can change from shot to shot. When it can change, the Blast damage line averages 32 fights of those rolls, so the DPS stays stable while typing, and a taller spike means more of those fights detonated on the same shot. The stack graph uses the expected fractional count, so that line stays smooth. Each point on the Blast chart is the Blast damage paid in that slice of time. The dashed line is the average of the chart, which is the Blast damage over the window. When overflow discards Blast procs, a warning under the Blast chart reports both the Blast DPS lost and the total DoT DPS lost. Each percent is the lost Blast DPS divided by the DPS that would have been paid if those discarded procs had detonated. Other DoTs make the total DoT DPS loss smaller than the Blast DPS loss.</p>
       </section>
 

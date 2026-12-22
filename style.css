@@ -314,6 +314,26 @@ legend {
   width: 1.1em;
 }
 
+.fold > summary:has(> .help) {
+  display: flex;
+  align-items: center;
+}
+
+.fold > summary > .help {
+  margin-left: 8px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.fold > summary > .help .help-tip {
+  top: calc(100% + 8px);
+  bottom: auto;
+  width: 280px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 400;
+}
+
 .fold[open] > summary::before { content: "▾"; }
 
 .fold-body { padding: 0 12px 12px; }
@@ -409,6 +429,7 @@ legend {
   right: 0;
   bottom: auto;
   left: auto;
+  transform: none;
   width: max-content;
   max-width: 240px;
 }
@@ -507,6 +528,9 @@ textarea {
 
 .help {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 16px;
   height: 16px;
   padding: 0;
@@ -514,7 +538,7 @@ textarea {
   border-radius: 50%;
   background: transparent;
   color: var(--gold);
-  font: 11px/14px "Segoe UI", sans-serif;
+  font: 11px/1 "Segoe UI", sans-serif;
   cursor: help;
 }
 
@@ -522,8 +546,9 @@ textarea {
   display: none;
   position: absolute;
   z-index: 5;
-  left: 0;
+  left: 50%;
   bottom: calc(100% + 8px);
+  transform: translateX(-50%);
   width: 240px;
   padding: 8px 10px;
   border: 1px solid var(--line);
@@ -542,11 +567,26 @@ textarea {
 }
 
 input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
   margin: 0;
   padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--field);
   accent-color: var(--gold);
+  flex: 0 0 14px;
+}
+
+input[type="checkbox"]:checked {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+input[type="checkbox"]:disabled {
+  opacity: 0.55;
 }
 
 label.check {

@@ -406,15 +406,20 @@ function render() {
   syncElementalCombos(listElementalCombos(build));
   build.physicalCombo = form.elements.physicalCombo.value;
   build.elementalCombos = readElementalCombos();
+  build.primed = readPrimed();
+  build.debuffs = {};
+  let result = calculateDamage(build);
+  syncDebuffDefaults(result);
   build.debuffs = {
-    puncture: !!debuffMax.puncture,
-    cold: !!debuffMax.cold,
-    tau: !!debuffMax.tau,
-    viral: !!debuffMax.viral,
-    magnetic: !!debuffMax.magnetic,
-    corrosive: !!debuffMax.corrosive
+    puncture: debuffOn(result, "puncture"),
+    cold: debuffOn(result, "cold"),
+    tau: debuffOn(result, "tau"),
+    heat: debuffOn(result, "heat"),
+    corrosive: debuffOn(result, "corrosive"),
+    viral: debuffOn(result, "viral"),
+    magnetic: debuffOn(result, "magnetic")
   };
-  const result = calculateDamage(build);
+  result = calculateDamage(build);
 
   summaryEl.textContent = result.summary || "";
   inputEl.textContent = JSON.stringify(build, null, 2);
@@ -473,7 +478,29 @@ const DOT_COLORS = {
 const resultsBody = document.querySelector("#results-body");
 const breakdownBody = document.querySelector("#breakdown-body");
 const bucketBody = document.querySelector("#bucket-body");
-const debuffMax = { puncture: true, cold: true, tau: true, viral: true, magnetic: true, corrosive: true };
+const debuffMax = {
+  impact: false, puncture: false, slash: false, heat: false, cold: false, electricity: false, toxin: false, tau: false,
+  blast: false, radiation: false, gas: false, magnetic: false, viral: false, corrosive: false, bind: false, marrow: false, rend: false
+};
+const debuffSeen = {};
+
+function primeField(type) {
+  return "prime" + type.charAt(0).toUpperCase() + type.slice(1);
+}
+
+function readPrimed() {
+  const primed = {};
+  PRIME_TYPES.forEach(function (type) {
+    const field = form.elements[primeField(type)];
+    primed[type] = !!(field && field.checked);
+  });
+  return primed;
+}
+
+function setPrimed(type, checked) {
+  const field = form.elements[primeField(type)];
+  if (field) field.checked = !!checked;
+}
 const reportOpen = {
   raw: true,
   health: false,
@@ -499,27 +526,48 @@ function bulletAxis(timeline) {
   };
 }
 
-function debuffOptions(damage) {
-  const options = [];
-  if ((Number(damage && damage.puncture) || 0) > 0) {
-    options.push({ id: "puncture", label: "Puncture", detail: "5 stacks, +25% crit chance" });
-  }
-  if ((Number(damage && damage.cold) || 0) > 0) {
-    options.push({ id: "cold", label: "Cold", detail: "10 stacks, +1.0 crit multiplier" });
-  }
-  if ((Number(damage && damage.tau) || 0) > 0) {
-    options.push({ id: "tau", label: "Tau", detail: "10 stacks, +100% status chance" });
-  }
-  if ((Number(damage && damage.viral) || 0) > 0) {
-    options.push({ id: "viral", label: "Viral", detail: "10 stacks, +325% damage to health" });
-  }
-  if ((Number(damage && damage.magnetic) || 0) > 0) {
-    options.push({ id: "magnetic", label: "Magnetic", detail: "10 stacks, +325% damage to shields and Overguard" });
-  }
-  if ((Number(damage && damage.corrosive) || 0) > 0) {
-    options.push({ id: "corrosive", label: "Corrosive", detail: "10 stacks, 80% armor strip" });
-  }
-  return options;
+function weaponAppliesStatus(result, type) {
+  return (result.profiles || []).some(function (profile) {
+    const damage = profile.perProjectile || {};
+    return (Number(profile.statusChance) || 0) > 0 && (Number(damage[type]) || 0) > 0;
+  });
+}
+
+function debuffAvailable(result, type) {
+  const primed = (result && result.primed) || readPrimed();
+  return !!(primed && primed[type]) || weaponAppliesStatus(result || {}, type);
+}
+
+function syncDebuffDefaults(result) {
+  PRIME_TYPES.forEach(function (type) {
+    const available = debuffAvailable(result, type);
+    if (available && !debuffSeen[type]) {
+      debuffMax[type] = true;
+      debuffSeen[type] = true;
+    }
+    if (!available) debuffSeen[type] = false;
+  });
+}
+
+function debuffOn(result, type) {
+  return debuffAvailable(result, type) && !!debuffMax[type];
+}
+
+function debuffOptions(result) {
+  const details = {
+    puncture: "5 stacks, +25% crit chance",
+    heat: "50% armor strip",
+    cold: "10 stacks, +1.0 crit multiplier",
+    tau: "10 stacks, +100% status chance",
+    magnetic: "10 stacks, +325% damage to shields and Overguard",
+    viral: "10 stacks, +325% damage to health",
+    corrosive: "10 stacks, 80% armor strip"
+  };
+  return PRIME_TYPES.filter(function (type) {
+    return debuffAvailable(result, type);
+  }).map(function (type) {
+    return { id: type, label: DAMAGE_NAMES[type] || type, detail: details[type] || "" };
+  });
 }
 
 function settingsChoice(box, labelText, detail) {
@@ -1123,7 +1171,7 @@ function renderDpsGraphs(parent, bullets, dots, stacks, chartKey, overflow, scal
     }));
     stackBlock.appendChild(stackLegend(stacks[0].types));
     const short = stacks[stacks.length - 1].types.filter(function (type) {
-      return type.cap > 0 && !type.reachesCap;
+      return type.applied && type.cap > 0 && !type.reachesCap;
     });
     if (short.length) {
       const warning = document.createElement("div");
@@ -1249,7 +1297,7 @@ function renderResults(result, build) {
     menuClass: "results-menu",
     seconds: timeElapsed,
     armor: true,
-    armorEnabled: hasArmorStrip(result.perProjectile),
+    armorEnabled: hasArmorStrip(result.perProjectile) || !!(result.primed && (result.primed.heat || result.primed.corrosive)),
     isOpen: function () { return resultsMenuOpen; },
     toggle: function () { resultsMenuOpen = !resultsMenuOpen; },
     keepOpen: function () { resultsMenuOpen = true; }
@@ -1282,7 +1330,7 @@ function renderResults(result, build) {
   renderTargetReport(result, "magnetic", "DPS vs Shields/Overguard", "shieldGraph");
 
   breakdownHead.appendChild(settingsMenu({
-    options: debuffOptions(result.perProjectile),
+    options: debuffOptions(result),
     isOpen: function () { return statsMenuOpen; },
     toggle: function () { statsMenuOpen = !statsMenuOpen; },
     keepOpen: function () { statsMenuOpen = true; }
@@ -1314,41 +1362,36 @@ function renderResults(result, build) {
   } else {
     renderProjectileDetails(listed[0], dots, 0, rawParent, 1);
   }
-  const damage = result.perProjectile || {};
-  const hasViral = (Number(damage.viral) || 0) > 0;
-  const hasMagnetic = (Number(damage.magnetic) || 0) > 0;
+  const viralSelected = debuffOn(result, "viral");
   const healthArmor = breakdownHealthArmor(result);
-  if (hasViral) {
-    const viralScale = debuffMax.viral ? stackedDamageMultiplier(10) : 1;
+  if (viralSelected && !healthArmor.active) {
     renderStatGroup(
       reportFold(breakdownBody, "vs Health", "health"),
       listed,
       dots,
       average,
       result,
-      viralScale,
+      stackedDamageMultiplier(10),
       false,
       "health",
       "subtle"
     );
   }
   if (healthArmor.active) {
-    const viralScale = hasViral && debuffMax.viral ? stackedDamageMultiplier(10) : 1;
     renderStatGroup(
       reportFold(breakdownBody, "DPS vs Health w/ Armor", "armor"),
       listed,
       dots,
       average,
       result,
-      { armor: healthArmor.multiplier, viral: viralScale },
+      { armor: healthArmor.multiplier, viral: viralSelected ? stackedDamageMultiplier(10) : 1 },
       false,
       "armor",
       "subtle"
     );
   }
-  if (hasMagnetic) {
-    const magneticScale = debuffMax.magnetic ? stackedDamageMultiplier(10) : 1;
-    renderStatGroup(reportFold(breakdownBody, "vs Shields/Overguard", "shield"), listed, dots, average, result, magneticScale, false, "shield", "subtle");
+  if (debuffOn(result, "magnetic")) {
+    renderStatGroup(reportFold(breakdownBody, "vs Shields/Overguard", "shield"), listed, dots, average, result, stackedDamageMultiplier(10), false, "shield", "subtle");
   }
 
 }
@@ -1375,21 +1418,22 @@ function appendShotReadout(parent, averageDamage, dps) {
 function breakdownHealthArmor(result) {
   const damage = result.perProjectile || {};
   const armor = readEnemyArmor();
-  if (!hasArmorStrip(damage) || !(armor > 0)) {
+  const heatSelected = debuffOn(result, "heat");
+  const corrosiveSelected = debuffOn(result, "corrosive");
+  if ((!heatSelected && !corrosiveSelected) || !(armor > 0)) {
     return { active: false, multiplier: 1 };
   }
-  const corrosiveStacks = (Number(damage.corrosive) || 0) > 0 && debuffMax.corrosive ? 10 : 0;
-  const heatStrip = (Number(damage.heat) || 0) > 0 ? 0.5 : 0;
   return {
     active: true,
-    multiplier: armorState(armor, heatStrip, corrosiveStacks).multiplier
+    multiplier: armorState(armor, heatSelected ? 0.5 : 0, corrosiveSelected ? 10 : 0).multiplier
   };
 }
 
 function renderHealthReport(result) {
   const damage = result.perProjectile || {};
   const armor = result.armor || [];
-  const hasViral = (Number(damage.viral) || 0) > 0;
+  const primed = result.primed || {};
+  const hasViral = (Number(damage.viral) || 0) > 0 || !!primed.viral;
   const armorActive = !!(armor && armor.active);
   if (!hasViral && !armorActive) return;
   const stacks = result.stacks || [];
@@ -1423,7 +1467,8 @@ function renderHealthReport(result) {
 
 function renderTargetReport(result, type, title, key) {
   const damage = result.perProjectile || {};
-  if (!((Number(damage[type]) || 0) > 0)) return;
+  const primed = result.primed || {};
+  if (!((Number(damage[type]) || 0) > 0) && !primed[type]) return;
   const stacks = result.stacks || [];
   const sequential = result.projectileOrder === "sequential" && type === "magnetic";
   const bullets = sequential
@@ -1979,9 +2024,18 @@ function applySavedInput(data) {
   });
   if (data.physicalCombo) form.elements.physicalCombo.value = data.physicalCombo;
 
+  const primed = data.primed || {};
+  PRIME_TYPES.forEach(function (key) {
+    setPrimed(key, !!primed[key]);
+  });
   const debuffs = data.debuffs || {};
-  ["puncture", "cold", "tau", "viral", "magnetic", "corrosive"].forEach(function (key) {
-    debuffMax[key] = debuffs[key] == null ? true : !!debuffs[key];
+  PRIME_TYPES.forEach(function (key) {
+    if (data.debuffs) {
+      debuffMax[key] = !!debuffs[key];
+      debuffSeen[key] = true;
+    } else {
+      debuffSeen[key] = false;
+    }
   });
   render();
 }
@@ -2113,7 +2167,7 @@ function closeSettingsMenus(event) {
   }
 }
 
-Array.prototype.forEach.call(document.querySelectorAll(".result-fold > summary > .help"), function (button) {
+Array.prototype.forEach.call(document.querySelectorAll(".result-fold > summary > .help, .fold > summary > .help"), function (button) {
   button.addEventListener("click", function (event) {
     event.preventDefault();
     event.stopPropagation();
