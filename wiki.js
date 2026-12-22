@@ -150,7 +150,15 @@ function initWikiLoader() {
     choice.hidden = list.length < 2;
   }
 
-  wikiForm.addEventListener("submit", function (event) {
+  function showWikiError(error) {
+    choice.hidden = true;
+    const blocked = /failed to fetch|networkerror/i.test(error && error.message || "");
+    message.textContent = blocked
+      ? "The browser blocked the wiki request from this file."
+      : ((error && error.message) || "Could not load that page.");
+  }
+
+  wikiForm.addEventListener("submit", async function (event) {
     event.preventDefault();
     const raw = wikiForm.elements.wikiUrl.value;
     let page = "";
@@ -172,29 +180,36 @@ function initWikiLoader() {
       + encodeURIComponent(page)
       + "&prop=text&format=json&origin=*";
 
-    fetch(api)
-      .then(function (response) { return response.json(); })
-      .then(function (payload) {
-        if (payload.error) throw new Error(payload.error.info || "Wiki page not found.");
-        const html = payload.parse && payload.parse.text && payload.parse.text["*"];
-        const info = extractInfobox(html || "");
-        const found = info && info.Attacks;
-        if (!found || !found.length) throw new Error("No weapon stat blocks on that page.");
-        showAttacks(found);
-        loadedPage = page;
-        const name = loadSelectedAttack();
-        const title = (info.Name || payload.parse.title || page).replace(/_/g, " ");
-        message.textContent = found.length > 1
-          ? title + " has " + found.length + " attacks. Loaded " + name + " onto the active projectile."
-          : "Loaded " + name + " onto the active projectile.";
-      })
-      .catch(function (error) {
-        choice.hidden = true;
-        const blocked = /failed to fetch|networkerror/i.test(error.message || "");
-        message.textContent = blocked
-          ? "The browser blocked the wiki request from this file."
-          : (error.message || "Could not load that page.");
-      });
+    const response = await fetch(api).catch(function (error) {
+      showWikiError(error);
+      return null;
+    });
+    if (!response) return;
+
+    const payload = await response.json().catch(function (error) {
+      showWikiError(error);
+      return null;
+    });
+    if (!payload) return;
+
+    if (payload.error) {
+      showWikiError(new Error(payload.error.info || "Wiki page not found."));
+      return;
+    }
+    const html = payload.parse && payload.parse.text && payload.parse.text["*"];
+    const info = extractInfobox(html || "");
+    const found = info && info.Attacks;
+    if (!found || !found.length) {
+      showWikiError(new Error("No weapon stat blocks on that page."));
+      return;
+    }
+    showAttacks(found);
+    loadedPage = page;
+    const name = loadSelectedAttack();
+    const title = (info.Name || payload.parse.title || page).replace(/_/g, " ");
+    message.textContent = found.length > 1
+      ? title + " has " + found.length + " attacks. Loaded " + name + " onto the active projectile."
+      : "Loaded " + name + " onto the active projectile.";
   });
 }
 
@@ -221,23 +236,26 @@ function initInfoIndex() {
 
 function initPages() {
   const calculator = document.querySelector("#page-calculator");
+  const weapons = document.querySelector("#page-weapons");
   const info = document.querySelector("#page-info");
   const tabs = document.querySelectorAll(".page-tab");
 
   function pageFromHash() {
     const hash = (location.hash || "").replace(/^#/, "");
+    if (hash === "weapons") return "weapons";
     return hash === "info" || hash.indexOf("info-") === 0 ? "info" : "calculator";
   }
 
   function showPage() {
     const page = pageFromHash();
     calculator.hidden = page !== "calculator";
+    if (weapons) weapons.hidden = page !== "weapons";
     info.hidden = page !== "info";
     tabs.forEach(function (tab) {
       if (tab.getAttribute("data-page") === page) tab.setAttribute("aria-current", "page");
       else tab.removeAttribute("aria-current");
     });
-    document.title = page === "info" ? "Damage calculation" : "Warframe Damage";
+    document.title = page === "info" ? "Damage calculation" : page === "weapons" ? "Weapons" : "Warframe Damage";
     document.body.classList.toggle("on-info", page === "info");
     if (page !== "calculator" && window.closeWikiDrawer) window.closeWikiDrawer();
     if (page !== "info" && window.closeInfoIndex) window.closeInfoIndex();

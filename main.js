@@ -112,6 +112,7 @@ const PROFILE_STAT_FIELDS = [
 ];
 let baseProfiles = [];
 let activeBase = 0;
+let projectileOrder = "sequential";
 
 function blankDamage() {
   const damage = {};
@@ -251,6 +252,7 @@ function readBuild() {
     bases: baseProfiles.map(function (profile) { return damageValues(profile.damage); }),
     baseNames: baseProfiles.map(function (profile, index) { return tabLabel(profile, index); }),
     profileStats: baseProfiles.map(function (profile) { return statValues(profile.stats); }),
+    projectileOrder: projectileOrder,
     progenitor: {
       element: form.elements.progenitorElement.value,
       percent: n("progenitorPercent")
@@ -475,6 +477,7 @@ const debuffMax = { puncture: true, cold: true, tau: true, viral: true, magnetic
 const reportOpen = {
   raw: true,
   health: false,
+  armor: false,
   shield: false
 };
 let statsMenuOpen = false;
@@ -1311,23 +1314,41 @@ function renderResults(result, build) {
   } else {
     renderProjectileDetails(listed[0], dots, 0, rawParent, 1);
   }
+  const damage = result.perProjectile || {};
+  const hasViral = (Number(damage.viral) || 0) > 0;
+  const hasMagnetic = (Number(damage.magnetic) || 0) > 0;
   const healthArmor = breakdownHealthArmor(result);
-  if (debuffMax.viral || healthArmor.active) {
+  if (hasViral) {
     const viralScale = debuffMax.viral ? stackedDamageMultiplier(10) : 1;
     renderStatGroup(
-      reportFold(breakdownBody, healthArmor.active ? "DPS vs Health w/ Armor" : "vs Health", "health"),
+      reportFold(breakdownBody, "vs Health", "health"),
       listed,
       dots,
       average,
       result,
-      healthArmor.active ? { armor: healthArmor.multiplier, viral: viralScale } : viralScale,
+      viralScale,
       false,
       "health",
       "subtle"
     );
   }
-  if (debuffMax.magnetic) {
-    renderStatGroup(reportFold(breakdownBody, "vs Shields/Overguard", "shield"), listed, dots, average, result, stackedDamageMultiplier(10), false, "shield", "subtle");
+  if (healthArmor.active) {
+    const viralScale = hasViral && debuffMax.viral ? stackedDamageMultiplier(10) : 1;
+    renderStatGroup(
+      reportFold(breakdownBody, "DPS vs Health w/ Armor", "armor"),
+      listed,
+      dots,
+      average,
+      result,
+      { armor: healthArmor.multiplier, viral: viralScale },
+      false,
+      "armor",
+      "subtle"
+    );
+  }
+  if (hasMagnetic) {
+    const magneticScale = debuffMax.magnetic ? stackedDamageMultiplier(10) : 1;
+    renderStatGroup(reportFold(breakdownBody, "vs Shields/Overguard", "shield"), listed, dots, average, result, magneticScale, false, "shield", "subtle");
   }
 
 }
@@ -1353,15 +1374,15 @@ function appendShotReadout(parent, averageDamage, dps) {
 
 function breakdownHealthArmor(result) {
   const damage = result.perProjectile || {};
-  const corrosiveOn = (Number(damage.corrosive) || 0) > 0;
   const armor = readEnemyArmor();
-  if (!debuffMax.corrosive || !corrosiveOn || !(armor > 0)) {
+  if (!hasArmorStrip(damage) || !(armor > 0)) {
     return { active: false, multiplier: 1 };
   }
+  const corrosiveStacks = (Number(damage.corrosive) || 0) > 0 && debuffMax.corrosive ? 10 : 0;
   const heatStrip = (Number(damage.heat) || 0) > 0 ? 0.5 : 0;
   return {
     active: true,
-    multiplier: armorState(armor, heatStrip, 10).multiplier
+    multiplier: armorState(armor, heatStrip, corrosiveStacks).multiplier
   };
 }
 
@@ -1374,9 +1395,12 @@ function renderHealthReport(result) {
   const stacks = result.stacks || [];
   const viralType = hasViral ? "viral" : null;
   const armorSeries = armorActive ? armor : null;
-  const bullets = armorActive
-    ? scaleDpsSeries(result.armoredBulletDps || [], stacks, viralType)
-    : scaleDpsSeries(result.bulletDps || [], stacks, viralType);
+  const sequential = result.projectileOrder === "sequential";
+  const bullets = sequential
+    ? (armorActive ? (result.armoredHealthBulletDps || []) : (result.healthBulletDps || []))
+    : (armorActive
+      ? scaleDpsSeries(result.armoredBulletDps || [], stacks, viralType)
+      : scaleDpsSeries(result.bulletDps || [], stacks, viralType));
   const dots = armorActive
     ? scaleDpsSeries(result.armoredDotDps || [], stacks, viralType)
     : scaleDpsSeries(result.dotDps || [], stacks, viralType);
@@ -1401,7 +1425,10 @@ function renderTargetReport(result, type, title, key) {
   const damage = result.perProjectile || {};
   if (!((Number(damage[type]) || 0) > 0)) return;
   const stacks = result.stacks || [];
-  const bullets = scaleDpsSeries(result.bulletDps || [], stacks, type);
+  const sequential = result.projectileOrder === "sequential" && type === "magnetic";
+  const bullets = sequential
+    ? (result.shieldBulletDps || [])
+    : scaleDpsSeries(result.bulletDps || [], stacks, type);
   const dots = scaleDpsSeries(result.dotDps || [], stacks, type);
   const gunSeries = bullets.length ? bullets : flatGunSeries(result.dps, stacks, type);
   const totals = scaledTotals(gunSeries, dots, Number(result.dps) || 0);
@@ -1898,6 +1925,7 @@ function applySavedInput(data) {
   });
   activeBase = 0;
   loadActiveBase();
+  projectileOrder = data.projectileOrder === "simultaneous" ? "simultaneous" : "sequential";
 
   const progenitor = data.progenitor || {};
   form.elements.progenitorElement.value = progenitor.element || "";
@@ -1958,7 +1986,7 @@ function applySavedInput(data) {
   render();
 }
 
-function textFromZip(buffer) {
+async function textFromZip(buffer) {
   const bytes = new Uint8Array(buffer);
   const view = new DataView(buffer);
   let end = -1;
@@ -1968,7 +1996,7 @@ function textFromZip(buffer) {
       break;
     }
   }
-  if (end < 0) return Promise.reject(new Error("That zip has no input.txt."));
+  if (end < 0) throw new Error("That zip has no input.txt.");
   const count = view.getUint16(end + 8, true);
   let cursor = view.getUint32(end + 16, true);
   let match = null;
@@ -1986,40 +2014,47 @@ function textFromZip(buffer) {
     }
     cursor += 46 + nameLength + extraLength + commentLength;
   }
-  if (!match) return Promise.reject(new Error("That zip has no input.txt."));
+  if (!match) throw new Error("That zip has no input.txt.");
   const local = match.localOffset;
   const nameLength = view.getUint16(local + 26, true);
   const extraLength = view.getUint16(local + 28, true);
   const start = local + 30 + nameLength + extraLength;
   const slice = bytes.slice(start, start + match.size);
-  if (match.method === 0) return Promise.resolve(new TextDecoder().decode(slice));
+  if (match.method === 0) return new TextDecoder().decode(slice);
   if (match.method === 8 && typeof DecompressionStream === "function") {
-    return new Response(new Blob([slice]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer()
-      .then(function (inflated) { return new TextDecoder().decode(inflated); });
+    const inflated = await new Response(new Blob([slice]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+    return new TextDecoder().decode(inflated);
   }
-  return Promise.reject(new Error("That zip uses a compression this page cannot read."));
+  throw new Error("That zip uses a compression this page cannot read.");
 }
 
 function loadLogFile(file) {
   const message = document.querySelector("#load-message");
   const reader = new FileReader();
-  reader.onload = function () {
+  reader.onload = async function () {
     const zip = /\.zip$/i.test(file.name);
-    const pending = zip ? textFromZip(reader.result) : Promise.resolve(new TextDecoder().decode(reader.result));
-    pending.then(function (text) {
-      const data = JSON.parse(text);
-      if (!data || typeof data !== "object" || !data.bases && !data.base) {
-        throw new Error("That file is not a calculator input.");
-      }
-      applySavedInput(data);
-      message.textContent = "Loaded " + (data.baseNames && data.baseNames.length > 1
-        ? data.baseNames.length + " projectiles from " + file.name + "."
-        : file.name + ".");
-    }).catch(function (error) {
-      message.textContent = error instanceof SyntaxError
-        ? "That file is not a calculator input."
-        : (error.message || "Could not read that file.");
-    });
+    const text = zip
+      ? await textFromZip(reader.result).catch(function (error) {
+        message.textContent = error.message || "Could not read that file.";
+        return null;
+      })
+      : new TextDecoder().decode(reader.result);
+    if (text == null) return;
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch (error) {
+      message.textContent = "That file is not a calculator input.";
+      return;
+    }
+    if (!data || typeof data !== "object" || !data.bases && !data.base) {
+      message.textContent = "That file is not a calculator input.";
+      return;
+    }
+    applySavedInput(data);
+    message.textContent = "Loaded " + (data.baseNames && data.baseNames.length > 1
+      ? data.baseNames.length + " projectiles from " + file.name + "."
+      : file.name + ".");
   };
   reader.onerror = function () {
     message.textContent = "Could not read that file.";

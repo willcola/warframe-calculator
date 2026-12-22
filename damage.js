@@ -28,8 +28,9 @@
  * Entered damage is one projectile. Extra base tabs are more projectiles in that
  * same shot. Each tab is modded and quantized from its own total, and keeps its
  * own crit, status, multishot, and headshot multiplier. Fire rate, trigger, and
- * the progenitor bonus are shared. The shot adds the tabs. Status stacks on the
- * target use the combined procs.
+ * the progenitor bonus are shared. The shot adds the tabs. Pellets land in order,
+ * including Multishot pellets, and status from an earlier pellet affects the next.
+ * Status stacks on the target use the combined procs.
  * Base damage mods multiply that finished
  * projectile, then multishot multiplies the shot:
  * base multishot × (1 + multishot mods).
@@ -1392,6 +1393,122 @@ function armoredDotWeight(time, fireRate, window, scales, critRatios, procsPerSh
   return total;
 }
 
+function statusProcsPerPellet(status, type) {
+  const entry = status && status.perProjectile && status.perProjectile.types && status.perProjectile.types[type];
+  return entry ? Number(entry.procs) || 0 : 0;
+}
+
+function stackCap(type) {
+  const found = STACKS.filter(function (stack) { return stack.type === type; })[0];
+  return found ? found.cap : 10;
+}
+
+function stacksBeforeShot(stacks, index) {
+  const prior = index > 0 ? stacks[index - 1] : null;
+  return {
+    puncture: stackAmount(prior, "puncture"),
+    cold: stackAmount(prior, "cold"),
+    corrosive: stackAmount(prior, "corrosive"),
+    viral: stackAmount(prior, "viral"),
+    magnetic: stackAmount(prior, "magnetic")
+  };
+}
+
+function addPelletStacks(running, status, weight) {
+  const scale = Number(weight);
+  const amount = Number.isFinite(scale) && scale > 0 ? scale : 0;
+  ["puncture", "cold", "corrosive", "viral", "magnetic"].forEach(function (type) {
+    running[type] = Math.min(stackCap(type), running[type] + statusProcsPerPellet(status, type) * amount);
+  });
+}
+
+function pelletWeights(shots) {
+  const roll = splitRoll(shots);
+  const weights = [];
+  for (let index = 0; index < roll.guaranteed; index++) weights.push(1);
+  if (roll.extra > 1e-10) weights.push(roll.extra);
+  return weights;
+}
+
+function pelletShotDamage(profile) {
+  const shots = Number(profile && profile.shots);
+  const count = shots > 0 ? shots : 1;
+  return scaleDamage(profile.shotDamage, 1 / count);
+}
+
+function blendWholeStacks(stacks, read) {
+  const value = Math.max(0, Number(stacks) || 0);
+  const whole = Math.floor(value);
+  const frac = value - whole;
+  if (frac < 1e-9) return read(whole);
+  return read(whole) * (1 - frac) + read(whole + 1) * frac;
+}
+
+function sequentialDebuffExtras(puncture, cold, blend) {
+  if (!blend) return debuffExtras(puncture, cold);
+  return {
+    critChance: blendWholeStacks(puncture, punctureCritChance),
+    critMultiplier: blendWholeStacks(cold, coldCritMultiplier)
+  };
+}
+
+function sequentialStackScale(stacks, blend) {
+  if (!blend) return stackedDamageMultiplier(stacks);
+  return blendWholeStacks(stacks, stackedDamageMultiplier);
+}
+
+function armorMultiplierForCorrosive(armor, time, corrosiveStacks, blend) {
+  if (!armor || !armor.active) return 1;
+  const sample = nearestArmorAt(armor, time);
+  if (!sample) return 1;
+  if (!blend) return armorState(armor.baseArmor, sample.heatStrip, corrosiveStacks).multiplier;
+  return blendWholeStacks(corrosiveStacks, function (whole) {
+    return armorState(armor.baseArmor, sample.heatStrip, whole).multiplier;
+  });
+}
+
+function sequentialBulletDpsTimeline(profiles, fireRate, stacks, armor, scaleType) {
+  if (!(fireRate > 0) || !stacks || !stacks.length) return [];
+  const pelletStatus = (profiles || []).map(function (profile) {
+    return applyStatus(profile.perProjectile, profile.statusChance, 1);
+  });
+  const points = stacks.map(function (point, index) {
+    const running = stacksBeforeShot(stacks, index);
+    let pelletIndex = 0;
+    const average = (profiles || []).reduce(function (total, profile, profileIndex) {
+      const damage = pelletShotDamage(profile);
+      return total + pelletWeights(profile.shots).reduce(function (sum, weight) {
+        const blend = pelletIndex > 0;
+        pelletIndex += 1;
+        const crit = applyCrit(damage, profile.view, sequentialDebuffExtras(running.puncture, running.cold, blend));
+        const armorMultiplier = armor && armor.active
+          ? armorMultiplierForCorrosive(armor, point.time, running.corrosive, blend)
+          : 1;
+        const hit = armor && armor.active
+          ? armoredAverageFromCrit(crit, 1, armorMultiplier)
+          : applyCritAverage(crit);
+        const scale = scaleType ? sequentialStackScale(running[scaleType], blend) : 1;
+        addPelletStacks(running, pelletStatus[profileIndex], weight);
+        return sum + hit * scale * weight;
+      }, 0);
+    }, 0);
+    return {
+      time: point.time,
+      shots: point.shots,
+      types: [{ type: "hit", dps: roundCalc(average * fireRate) }],
+      total: roundCalc(average * fireRate)
+    };
+  });
+  points.span = stacks.span;
+  return points;
+}
+
+function applyCritAverage(crit) {
+  return (crit && crit.tiers || []).reduce(function (total, tier) {
+    return total + (Number(tier.total) || 0) * ((Number(tier.chance) || 0) / 100);
+  }, 0);
+}
+
 function armoredBulletDpsTimeline(profiles, fireRate, stacks, armor) {
   if (!(fireRate > 0) || !stacks || !stacks.length || !armor || !armor.active) return [];
   const points = stacks.map(function (point, index) {
@@ -1760,10 +1877,24 @@ function calculateDamage(input) {
       );
     }), [armoredBlastLine]))
     : [];
-  const bulletDps = sumSeries(profiles.map(function (profile) {
-    return bulletDpsTimeline(profile.shotDamage, profile.view, fireRate, stacks);
-  }));
-  const armoredBulletDps = armoredBulletDpsTimeline(profiles, fireRate, stacks, armor);
+  const sequential = input.projectileOrder !== "simultaneous";
+  const bulletDps = sequential
+    ? sequentialBulletDpsTimeline(profiles, fireRate, stacks, null, null)
+    : sumSeries(profiles.map(function (profile) {
+      return bulletDpsTimeline(profile.shotDamage, profile.view, fireRate, stacks);
+    }));
+  const armoredBulletDps = sequential && armor.active
+    ? sequentialBulletDpsTimeline(profiles, fireRate, stacks, armor, null)
+    : armoredBulletDpsTimeline(profiles, fireRate, stacks, armor);
+  const healthBulletDps = sequential
+    ? sequentialBulletDpsTimeline(profiles, fireRate, stacks, null, "viral")
+    : [];
+  const armoredHealthBulletDps = sequential && armor.active
+    ? sequentialBulletDpsTimeline(profiles, fireRate, stacks, armor, "viral")
+    : [];
+  const shieldBulletDps = sequential
+    ? sequentialBulletDpsTimeline(profiles, fireRate, stacks, null, "magnetic")
+    : [];
   const dots = [];
   profiles.forEach(function (profile, index) {
     dotTicks(input, profile.dotBase, profile.perProjectile, crits[index]).forEach(function (dot) {
@@ -1781,8 +1912,8 @@ function calculateDamage(input) {
   return {
     status: "pending",
     summary: multiple
-      ? "Each tab has its own damage, crit, status, multishot, and headshot multiplier. Fire rate and the progenitor bonus are shared, then the shot adds the tabs."
-      : "Each entry is one projectile. Base damage mods scale it, then multishot scales the shot. Crit tiers follow for the selected hit location.",
+      ? "Each tab has its own damage, crit, status, multishot, and headshot multiplier. Fire rate and the progenitor bonus are shared. Tabs apply left to right, and every multishot pellet on that shot lands in order. Status from an earlier pellet affects the pellets after it."
+      : "Each entry is one projectile. Base damage mods scale it, then multishot fires those pellets in order. Status from an earlier pellet affects the pellets after it. Crit tiers follow for the selected hit location.",
     progenitorBonus: progenitorBonus,
     baseDamage: multiple ? baseDamage : profiles[0].progenitor.base,
     moddedTau: moddedTau,
@@ -1818,6 +1949,10 @@ function calculateDamage(input) {
     bulletDps: bulletDps,
     armoredDotDps: armoredDotDps,
     armoredBulletDps: armoredBulletDps,
+    projectileOrder: sequential ? "sequential" : "simultaneous",
+    healthBulletDps: healthBulletDps,
+    armoredHealthBulletDps: armoredHealthBulletDps,
+    shieldBulletDps: shieldBulletDps,
     stacks: stacks,
     armor: armor,
     blastOverflow: blastLine.overflow || null,
